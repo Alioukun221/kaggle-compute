@@ -35,7 +35,7 @@ pip install kaggle-compute
 
 ## Why `krun`?
 
-- **Free GPU Selection (`P100` & `2xT4`):** Target Kaggle's free hardware accelerators directly from your terminal (`--gpu P100`, `--gpu 2xT4` / `--gpu T4`, `--tpu`, or `--cpu`).
+- **Free GPU Selection (`P100` & `2xT4`):** Target Kaggle's free hardware accelerators directly from your terminal (`--gpu P100`, `--gpu 2xT4` / `--gpu T4`, or `--cpu`).
 - **Zero Config Required:** Run `krun run --gpu P100 train.py` inside any local directory without creating configuration files first.
 - **Multi-File Project Bundling:** Automatically packages your entire local codebase (`src/`, `configs/`, `requirements.txt`, or `.ipynb` notebooks) while excluding `.venv`, `.git`, and old checkpoints.
 - **Zero Wasted GPU Quota:** Uses Kaggle's official Kernels batch API (100% compliant with Kaggle ToS — no SSH tunnel hacks). The GPU spins up when your script starts and shuts down the second training ends, even if you close your laptop.
@@ -101,20 +101,7 @@ krun history
 | :--- | :--- |
 | `--gpu P100` *(or `--gpu`)* | 1× NVIDIA Tesla P100 (16 GB VRAM) |
 | `--gpu 2xT4` *(or `--gpu T4`)* | 2× NVIDIA Tesla T4 (2× 16 GB VRAM, `NvidiaTeslaT4`) |
-| `--tpu` *(or `--tpu v5e8`)* | Google Cloud TPU v5e-8 (`TpuV5E8`) |
 | `--cpu` | CPU-only worker (preserves your 30h/week GPU quota) |
-
-### Loading Datasets
-
-- **Direct download in Python (Recommended):** Internet is enabled by default inside the container (`~2 Gbps`), so `datasets.load_dataset(...)` (Hugging Face), `torchvision.datasets`, `kagglehub`, URLs, or S3 work out of the box inside `train.py`.
-- **Attach existing Kaggle Datasets or Competitions:**
-  ```bash
-  krun run --gpu P100 \
-    --dataset username/my-kaggle-dataset \
-    --competition titanic \
-    train.py
-  ```
-  Attached sources are mounted at `/kaggle/input/<slug>/`.
 
 ---
 
@@ -136,16 +123,11 @@ This creates `krc.json` and `.krcignore`:
   "args": ["--epochs", "10"],
   "enable_gpu": true,
   "gpu_type": "P100",
-  "machine_shape": "",
-  "enable_tpu": false,
   "enable_internet": true,
   "is_private": true,
   "install_requirements": true,
   "requirements_file": "requirements.txt",
-  "output_dir": "outputs",
-  "datasets": [],
-  "competitions": [],
-  "kernels": []
+  "output_dir": "outputs"
 }
 ```
 

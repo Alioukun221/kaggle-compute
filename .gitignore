@@ -10,6 +10,4 @@ dist/
 outputs/
 krc.json
 .krcignore
-examples/*/outputs/
-examples/*/.krc/
 .DS_Store
