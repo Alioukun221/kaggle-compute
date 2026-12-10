@@ -1,6 +1,6 @@
 # Kaggle Compute (`krun`)
 
-**Use Kaggle's free GPUs (`2xT4`, ~30 hours/week) as remote compute for your local Python & Deep Learning projects in a single CLI command.**
+**Use Kaggle's free GPUs (`2xT4`, ~30 hours/week) and TPUs as remote compute for your local Python and deep learning projects in a single CLI command.**
 
 ```bash
 krun run --gpu T4 train.py
@@ -35,18 +35,18 @@ pip install kaggle-compute
 
 ## Why `krun`?
 
-- **Free GPU Selection (`2xT4`):** Target Kaggle's free hardware accelerators directly from your terminal (`--gpu 2xT4` / `--gpu T4`, or `--cpu`).
-- **Zero Config Required:** Run `krun run --gpu T4 train.py` inside any local directory without creating configuration files first.
-- **Multi-File Project Bundling:** Automatically packages your entire local codebase (`src/`, `configs/`, `requirements.txt`, or `.ipynb` notebooks) while excluding `.venv`, `.git`, and old checkpoints.
-- **Zero Wasted GPU Quota:** Uses Kaggle's official Kernels batch API (100% compliant with Kaggle ToS — no SSH tunnel hacks). The GPU spins up when your script starts and shuts down the second training ends, even if you close your laptop.
-- **Automatic Artifact & Clean Log Sync:** Only newly created or modified files (`checkpoints/best_model.pt`, `metrics.json`, plots...) are downloaded to `./outputs/`, alongside sanitized execution logs.
-- **Zero External Dependencies:** Pure Python standard library (`>= 3.9`), ~33 KB wheel.
+- **Free GPU and TPU selection:** Target Kaggle's free accelerators directly from your terminal (`--gpu 2xT4` / `--gpu T4`, `--tpu`, or `--cpu`).
+- **Zero config required:** Run `krun run --gpu T4 train.py` inside any local directory without creating configuration files first.
+- **Multi-file project bundling:** Automatically packages your entire local codebase (`src/`, `configs/`, `requirements.txt`, or `.ipynb` notebooks) while excluding `.venv`, `.git`, and old checkpoints.
+- **Zero wasted GPU quota:** Uses Kaggle's official Kernels batch API (100% compliant with Kaggle ToS — no SSH tunnel hacks). The GPU spins up when your script starts and shuts down the second training ends, even if you close your laptop.
+- **Automatic artifact and clean log sync:** Only newly created or modified files (`checkpoints/best_model.pt`, `metrics.json`, plots...) are downloaded to `./outputs/`, alongside sanitized execution logs.
+- **Zero external dependencies:** Pure Python standard library (`>= 3.9`), ~33 KB wheel.
 
 ---
 
 ## Quickstart
 
-### Step 1 — Configure Your Kaggle API Token (One-Time Setup)
+### Step 1 — Configure your Kaggle API token (one-time setup)
 
 1. Go to **[https://www.kaggle.com/settings](https://www.kaggle.com/settings)**.
    > **Important:** Make sure your Kaggle account is **phone-verified** in Settings — Kaggle requires phone verification to enable free GPU accelerators and Internet access inside Kernels.
@@ -54,7 +54,7 @@ pip install kaggle-compute
 3. Save your token locally (stored in `~/.kaggle/` with `chmod 600` permissions) using any of the options below:
 
 ```bash
-# Option A (Recommended): Interactive hidden prompt (keeps your token out of shell history)
+# Option A (recommended): Interactive hidden prompt (keeps your token out of shell history)
 krun auth -i --online
 
 # Option B: Direct one-liner with a KGAT_... token (username is auto-detected if omitted)
@@ -64,18 +64,21 @@ krun auth --token KGAT_your_token_here --online
 krun auth --from-file ~/Downloads/kaggle.json --online
 ```
 
-- **CI/CD & Docker:** Set `export KAGGLE_API_TOKEN=KGAT_...` (or `KAGGLE_USERNAME` + `KAGGLE_KEY`) — no `krun auth` step needed.
+- **CI/CD and Docker:** Set `export KAGGLE_API_TOKEN=KGAT_...` (or `KAGGLE_USERNAME` + `KAGGLE_KEY`) — no `krun auth` step needed.
 - **Already using Kaggle locally?** If `~/.kaggle/access_token` or `~/.kaggle/kaggle.json` already exists on your machine, `krun` detects it automatically.
 - **Log out / shared machine cleanup:** Run `krun auth --logout` to delete local credentials.
 
 ---
 
-### Step 2 — Run Training on Kaggle Free GPUs
+### Step 2 — Run training on Kaggle's free accelerators
 
 ```bash
-# Run train.py on Dual NVIDIA Tesla T4 (2x 16 GB VRAM) and forward arguments
+# Run train.py on dual NVIDIA Tesla T4 (2x 16 GB VRAM) and forward arguments
 krun run --gpu T4 train.py
 krun run --gpu 2xT4 train.py --epochs 20 --lr 3e-4
+
+# Run on a Kaggle TPU instead
+krun run --tpu train.py
 
 # Shorthand (you can omit `run`)
 krun --gpu T4 train.py --epochs 20
@@ -93,18 +96,19 @@ krun logs
 krun history
 ```
 
-### Supported Free Kaggle Hardware
+### Supported free Kaggle hardware
 
-| CLI Flag | Allocated Kaggle Compute |
+| CLI flag | Allocated Kaggle compute |
 | :--- | :--- |
 | `--gpu 2xT4` *(or `--gpu T4`, or `--gpu`)* | 2× NVIDIA Tesla T4 (2× 16 GB VRAM, `NvidiaTeslaT4`) |
+| `--tpu` *(or `--tpu v5e8`)* | TPU v5e-8 |
 | `--cpu` | CPU-only worker (preserves your 30h/week GPU quota) |
 
 > **P100 retired:** Kaggle no longer offers the P100. `--gpu P100` (and old `krc.json` files) still work but fall back to `2xT4` with a warning.
 
 ---
 
-## Optional Project Config (`krc.json` & `.krcignore`)
+## Optional project config (`krc.json` and `.krcignore`)
 
 If you want to commit default run settings for a repository:
 
@@ -132,7 +136,7 @@ This creates `krc.json` and `.krcignore`:
 
 ---
 
-## Development & Publishing to PyPI
+## Development and publishing to PyPI
 
 ```bash
 # Run the unit & integration test suite
@@ -141,7 +145,7 @@ python3 -m unittest discover -s tests -v
 # Build wheel (.whl) and source distribution (.tar.gz)
 uv build
 
-# Publish to PyPI (or push a `v0.1.0` tag via the included GitHub Actions workflow)
+# Publish to PyPI (or push a `v*` tag via the included GitHub Actions workflow)
 uv publish
 ```
 
