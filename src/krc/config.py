@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import sys
 from typing import Any
 
 
@@ -287,16 +288,23 @@ def _secure_permissions(path: Path) -> None:
         pass
 
 
+DEFAULT_GPU_TYPE = "2xT4"
+DEFAULT_GPU_SHAPE = "NvidiaTeslaT4"
+
+# Kaggle retired the P100 (the official `kaggle` CLI reports `NvidiaTeslaP100` as retired and
+# the server runs the session on a T4 instead). Old inputs are still accepted, with a warning.
+RETIRED_GPU_KEYS = {"p100", "teslap100", "nvidiateslap100"}
+
 SUPPORTED_GPU_SPECS: dict[str, tuple[str, str]] = {
-    "": ("P100", ""),
-    "auto": ("P100", ""),
-    "true": ("P100", ""),
-    "1": ("P100", ""),
-    "default": ("P100", ""),
-    "gpu": ("P100", ""),
-    "p100": ("P100", ""),
-    "teslap100": ("P100", ""),
-    "nvidiateslap100": ("P100", ""),
+    "": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "auto": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "true": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "1": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "default": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "gpu": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "p100": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "teslap100": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
+    "nvidiateslap100": (DEFAULT_GPU_TYPE, DEFAULT_GPU_SHAPE),
     "t4": ("2xT4", "NvidiaTeslaT4"),
     "2xt4": ("2xT4", "NvidiaTeslaT4"),
     "t4x2": ("2xT4", "NvidiaTeslaT4"),
@@ -317,14 +325,22 @@ SUPPORTED_TPU_SPECS: dict[str, tuple[str, str]] = {
 
 
 def resolve_gpu_spec(spec: str | None) -> tuple[str, str]:
-    """Normalize a free-tier Kaggle GPU name ('P100' or '2xT4'/'T4') into `(gpu_type, machine_shape)`."""
+    """Normalize a free-tier Kaggle GPU name ('2xT4' / 'T4') into `(gpu_type, machine_shape)`.
+
+    The retired `P100` is still accepted for old configs: it maps to `2xT4` with a warning.
+    """
     raw = (spec or "").strip()
     key = re.sub(r"[\s_-]+", "", raw.lower())
+    if key in RETIRED_GPU_KEYS:
+        print(
+            "[krun Warning] Kaggle retired the P100 GPU: using `2xT4` (2x NVIDIA Tesla T4) instead.",
+            file=sys.stderr,
+        )
     if key in SUPPORTED_GPU_SPECS:
         return SUPPORTED_GPU_SPECS[key]
     raise ConfigError(
         f"Unsupported GPU on Kaggle's free tier: `{raw}`. "
-        "Available free GPUs: `P100` or `2xT4` (alias `T4`)."
+        "Available free accelerators: `2xT4` (alias `T4`) or TPU (`--tpu`)."
     )
 
 
@@ -348,8 +364,8 @@ class ProjectConfig:
     entrypoint: str = "train.py"
     args: list[str] = field(default_factory=list)
     enable_gpu: bool = True
-    gpu_type: str = "P100"
-    machine_shape: str = ""
+    gpu_type: str = DEFAULT_GPU_TYPE
+    machine_shape: str = DEFAULT_GPU_SHAPE
     enable_tpu: bool = False
     enable_internet: bool = True
     is_private: bool = True
@@ -395,7 +411,7 @@ class ProjectConfig:
         title = str(raw.get("title") or title_from_slug(slug_part)).strip()
         enable_gpu = bool(raw.get("enable_gpu", True))
         enable_tpu = bool(raw.get("enable_tpu", False))
-        raw_gpu_type = str(raw.get("gpu_type", "P100") or "P100").strip()
+        raw_gpu_type = str(raw.get("gpu_type", DEFAULT_GPU_TYPE) or DEFAULT_GPU_TYPE).strip()
         raw_shape = str(raw.get("machine_shape", "") or "").strip()
         if enable_gpu and not raw_shape and raw_gpu_type:
             gpu_label, derived_shape = resolve_gpu_spec(raw_gpu_type)
@@ -437,7 +453,7 @@ class ProjectConfig:
         if not target.exists():
             raise ConfigError(
                 f"No `{CONFIG_FILENAME}` found in {project_dir.resolve()}.\n"
-                "Tip: run directly with `krun run --gpu P100 train.py` (zero-config) or run `krun init`."
+                "Tip: run directly with `krun run --gpu T4 train.py` (zero-config) or run `krun init`."
             )
         try:
             raw = json.loads(target.read_text(encoding="utf-8"))
@@ -479,9 +495,12 @@ class ProjectConfig:
         slug = str(saved_state.get("slug") or slugify_kaggle(root.name))
         resolved_entry = entrypoint or str(saved_state.get("entrypoint") or "train.py")
         enable_gpu = bool(saved_state.get("enable_gpu", True))
-        gpu_type = str(saved_state.get("gpu_type") or "P100")
+        gpu_type = str(saved_state.get("gpu_type") or DEFAULT_GPU_TYPE)
         machine_shape = str(saved_state.get("machine_shape") or "")
         enable_tpu = bool(saved_state.get("enable_tpu", False))
+        if enable_gpu and not enable_tpu and not machine_shape:
+            # Old state files may still say P100 (retired) or carry no machine shape.
+            gpu_type, machine_shape = resolve_gpu_spec(gpu_type)
 
         return cls(
             kernel_slug=f"{username}/{slug}",

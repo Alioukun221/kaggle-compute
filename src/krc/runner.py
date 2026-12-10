@@ -47,7 +47,7 @@ def _utc_now_iso() -> str:
 
 def _accelerator_label(config: ProjectConfig) -> str:
     if config.enable_gpu:
-        return f"GPU:{config.gpu_type or 'P100'}"
+        return f"GPU:{config.gpu_type or '2xT4'}"
     if config.enable_tpu:
         return f"TPU:{config.machine_shape}" if config.machine_shape else "TPU"
     return "CPU"

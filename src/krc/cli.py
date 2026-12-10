@@ -62,7 +62,7 @@ def _looks_like_script_path(token: str) -> bool:
 
 
 def _normalize_accel_flags(tokens: list[str]) -> list[str]:
-    """Allow `--gpu P100 train.py`, `--gpu 2xT4 train.py`, and `--gpu train.py` without ambiguity."""
+    """Allow `--gpu T4 train.py`, `--gpu 2xT4 train.py`, and `--gpu train.py` without ambiguity."""
     out: list[str] = []
     i = 0
     n = len(tokens)
@@ -224,8 +224,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
     enable_gpu = not args.cpu and not bool(args.tpu)
     enable_tpu = bool(args.tpu)
-    gpu_type = "P100"
-    machine_shape = ""
+    gpu_type, machine_shape = resolve_gpu_spec("")
 
     if args.gpu:
         gpu_type, machine_shape = resolve_gpu_spec(args.gpu)
@@ -557,8 +556,8 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=detected_prog,
         description=(
-            "Use Kaggle's free GPUs (P100 / 2xT4) as remote compute for your local Python training scripts "
-            "(e.g. `krun run --gpu P100 train.py`)."
+            "Use Kaggle's free accelerators (2xT4 GPU / TPU) as remote compute for your local Python "
+            "training scripts (e.g. `krun run --gpu T4 train.py`)."
         ),
     )
     parser.add_argument("--version", "-V", action="version", version=f"{detected_prog} {__version__}")
@@ -585,7 +584,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     p_init.add_argument("--title", help="Kernel title on Kaggle.")
     p_init.add_argument("-e", "--entrypoint", help="Main entrypoint (.py or .ipynb).")
     init_accel = p_init.add_mutually_exclusive_group()
-    init_accel.add_argument("-g", "--gpu", metavar="TYPE", help="Default free GPU: P100 or 2xT4 (alias T4).")
+    init_accel.add_argument("-g", "--gpu", metavar="TYPE", help="Default free GPU: 2xT4 (alias T4). P100 was retired by Kaggle.")
     init_accel.add_argument("--cpu", action="store_true", help="Disable GPU by default.")
     init_accel.add_argument("--tpu", metavar="TYPE", help="Enable TPU by default (e.g. v5e8).")
     p_init.add_argument("--no-internet", action="store_true", help="Disable Internet access inside the Kaggle container.")
@@ -614,7 +613,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     # run
     p_run = sub.add_parser(
         "run",
-        help="Run a local training script on Kaggle GPU compute (e.g. `krun run --gpu P100 train.py`).",
+        help="Run a local training script on Kaggle GPU compute (e.g. `krun run --gpu T4 train.py`).",
     )
     p_run.add_argument("entrypoint", nargs="?", help="Python script (.py) or notebook (.ipynb) to run on Kaggle.")
     p_run.add_argument("-p", "--project-dir", default=".", help="Project directory.")
@@ -623,7 +622,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "-g",
         "--gpu",
         metavar="TYPE",
-        help="Select free Kaggle GPU: P100 (default) or 2xT4 (alias T4).",
+        help="Select free Kaggle GPU: 2xT4 (alias T4, default). P100 was retired by Kaggle.",
     )
     accel_group.add_argument(
         "--tpu",
@@ -693,7 +692,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     normalized = _normalize_accel_flags(raw_argv)
 
-    # Ergonomic shorthand: `krun --gpu P100 train.py` or `kaggle-run --gpu 2xT4 train.py`
+    # Ergonomic shorthand: `krun --gpu T4 train.py` or `kaggle-run --gpu 2xT4 train.py`
     if (
         normalized
         and normalized[0] not in KNOWN_SUBCOMMANDS

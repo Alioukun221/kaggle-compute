@@ -1,9 +1,9 @@
 # Kaggle Compute (`krun`)
 
-**Use Kaggle's free GPUs (`P100` and `2xT4`, ~30 hours/week) as remote compute for your local Python & Deep Learning projects in a single CLI command.**
+**Use Kaggle's free GPUs (`2xT4`, ~30 hours/week) as remote compute for your local Python & Deep Learning projects in a single CLI command.**
 
 ```bash
-krun run --gpu P100 train.py
+krun run --gpu T4 train.py
 ```
 
 Write multi-file projects locally (`train.py`, `src/`, `configs/`, `requirements.txt`), push execution to Kaggle's free GPU cluster, and automatically pull trained weights (`.pt`, `.safetensors`, `.onnx`...), metrics, and clean logs back to your machine when finished.
@@ -21,7 +21,7 @@ uv add kaggle-compute
 uv tool install kaggle-compute
 
 # Or run directly without installing
-uvx kaggle-compute --gpu P100 train.py
+uvx kaggle-compute --gpu T4 train.py
 ```
 
 With **`pip`**:
@@ -35,8 +35,8 @@ pip install kaggle-compute
 
 ## Why `krun`?
 
-- **Free GPU Selection (`P100` & `2xT4`):** Target Kaggle's free hardware accelerators directly from your terminal (`--gpu P100`, `--gpu 2xT4` / `--gpu T4`, or `--cpu`).
-- **Zero Config Required:** Run `krun run --gpu P100 train.py` inside any local directory without creating configuration files first.
+- **Free GPU Selection (`2xT4`):** Target Kaggle's free hardware accelerators directly from your terminal (`--gpu 2xT4` / `--gpu T4`, or `--cpu`).
+- **Zero Config Required:** Run `krun run --gpu T4 train.py` inside any local directory without creating configuration files first.
 - **Multi-File Project Bundling:** Automatically packages your entire local codebase (`src/`, `configs/`, `requirements.txt`, or `.ipynb` notebooks) while excluding `.venv`, `.git`, and old checkpoints.
 - **Zero Wasted GPU Quota:** Uses Kaggle's official Kernels batch API (100% compliant with Kaggle ToS — no SSH tunnel hacks). The GPU spins up when your script starts and shuts down the second training ends, even if you close your laptop.
 - **Automatic Artifact & Clean Log Sync:** Only newly created or modified files (`checkpoints/best_model.pt`, `metrics.json`, plots...) are downloaded to `./outputs/`, alongside sanitized execution logs.
@@ -73,20 +73,18 @@ krun auth --from-file ~/Downloads/kaggle.json --online
 ### Step 2 — Run Training on Kaggle Free GPUs
 
 ```bash
-# Run train.py on an NVIDIA Tesla P100 (16 GB VRAM)
-krun run --gpu P100 train.py
-
-# Run on Dual NVIDIA Tesla T4 (2x 16 GB VRAM) and forward arguments to train.py
+# Run train.py on Dual NVIDIA Tesla T4 (2x 16 GB VRAM) and forward arguments
+krun run --gpu T4 train.py
 krun run --gpu 2xT4 train.py --epochs 20 --lr 3e-4
 
 # Shorthand (you can omit `run`)
-krun --gpu P100 train.py --epochs 20
+krun --gpu T4 train.py --epochs 20
 
 # Smoke-test your multi-file bundle locally in 1 second (0 GPU quota used)
 krun check train.py --epochs 1
 
 # Detached mode: start training on Kaggle in the background and close your laptop
-krun run --gpu P100 --no-wait train.py --epochs 50
+krun run --gpu T4 --no-wait train.py --epochs 50
 
 # Check remote progress and pull weights + logs later
 krun status --watch
@@ -99,9 +97,10 @@ krun history
 
 | CLI Flag | Allocated Kaggle Compute |
 | :--- | :--- |
-| `--gpu P100` *(or `--gpu`)* | 1× NVIDIA Tesla P100 (16 GB VRAM) |
-| `--gpu 2xT4` *(or `--gpu T4`)* | 2× NVIDIA Tesla T4 (2× 16 GB VRAM, `NvidiaTeslaT4`) |
+| `--gpu 2xT4` *(or `--gpu T4`, or `--gpu`)* | 2× NVIDIA Tesla T4 (2× 16 GB VRAM, `NvidiaTeslaT4`) |
 | `--cpu` | CPU-only worker (preserves your 30h/week GPU quota) |
+
+> **P100 retired:** Kaggle no longer offers the P100. `--gpu P100` (and old `krc.json` files) still work but fall back to `2xT4` with a warning.
 
 ---
 
@@ -110,7 +109,7 @@ krun history
 If you want to commit default run settings for a repository:
 
 ```bash
-krun init --gpu P100 --entrypoint train.py
+krun init --gpu T4 --entrypoint train.py
 ```
 
 This creates `krc.json` and `.krcignore`:
@@ -122,7 +121,7 @@ This creates `krc.json` and `.krcignore`:
   "entrypoint": "train.py",
   "args": ["--epochs", "10"],
   "enable_gpu": true,
-  "gpu_type": "P100",
+  "gpu_type": "2xT4",
   "enable_internet": true,
   "is_private": true,
   "install_requirements": true,

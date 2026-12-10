@@ -518,8 +518,9 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
                     self.assertEqual(rc, 0)
                     assert transport.last_push_payload is not None
                     self.assertTrue(transport.last_push_payload["enableGpu"])
-                    self.assertNotIn("machineShape", transport.last_push_payload)
-                    self.assertEqual(load_history(proj)[0].accelerator, "GPU:P100")
+                    # P100 retired: falls back to 2xT4
+                    self.assertEqual(transport.last_push_payload.get("machineShape"), "NvidiaTeslaT4")
+                    self.assertEqual(load_history(proj)[0].accelerator, "GPU:2xT4")
 
                     # 2. `krun run --gpu 2xT4 train.py --epochs 15 --lr 3e-4` (machineShape NvidiaTeslaT4 + args directs)
                     rc = cli_main(
