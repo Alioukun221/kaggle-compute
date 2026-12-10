@@ -20,13 +20,10 @@ from krc.config import KaggleCredentials, slugify_kaggle, title_from_slug
 from krc.results import clean_kaggle_logs
 
 
-DEFAULT_API_BASE = "https://www.kaggle.com/api/v1"
-# New RPC-style API used by the official kaggle-cli (kagglesdk): POST <base>/<Service>/<Method>.
-DEFAULT_RPC_BASE = "https://api.kaggle.com/v1"
+# Official Kaggle API (same as kaggle-cli / kagglesdk): POST <base>/<Service>/<Method> with a JSON body.
+DEFAULT_API_BASE = "https://api.kaggle.com/v1"
 KERNELS_SERVICE = "kernels.KernelsApiService"
-# HTTP codes meaning "this route does not exist here" -> try the legacy route instead.
-_ROUTE_MISSING_CODES = {404, 405, 501}
-_ROUTE_UNAVAILABLE_CODES = {405, 501}
+DATASETS_SERVICE = "datasets.DatasetApiService"
 
 
 class KaggleApiError(RuntimeError):
@@ -35,7 +32,6 @@ class KaggleApiError(RuntimeError):
     def __init__(self, message: str = "", status_code: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
-        self.unreachable = False
 
 
 class KaggleAuthError(KaggleApiError):
@@ -156,8 +152,6 @@ class RestKaggleClient:
             or DEFAULT_API_BASE
         ).rstrip("/")
         self.timeout = timeout
-        # The new RPC API is only tried against the real Kaggle host (not custom/mock base URLs).
-        self._rpc_base: str | None = DEFAULT_RPC_BASE if self.base_url == DEFAULT_API_BASE else None
 
     def _auth_header(self) -> str:
         if self.credentials.is_bearer or self.credentials.key.startswith("KGAT_"):
@@ -165,37 +159,32 @@ class RestKaggleClient:
         token = f"{self.credentials.username}:{self.credentials.key}".encode("utf-8")
         return f"Basic {base64.b64encode(token).decode('ascii')}"
 
-    def _request_json(
-        self,
-        method: str,
-        endpoint: str,
-        params: dict[str, str] | None = None,
-        json_body: dict[str, Any] | None = None,
-        base_url: str | None = None,
-    ) -> Any:
-        base = base_url
-        url = f"{(base or self.base_url)}/{endpoint.lstrip('/')}"
-        if params:
-            query = urllib.parse.urlencode(params)
-            url = f"{url}?{query}"
+    def _rpc(self, service: str, method: str, body: dict[str, Any] | None = None) -> Any:
+        """POST a JSON request to `<base>/<service>/<method>` (None-valued fields are omitted)."""
+        endpoint = f"{service}/{method}"
+        url = f"{self.base_url}/{endpoint}"
+        json_body = {k: v for k, v in (body or {}).items() if v is not None}
 
         headers = {
             "Authorization": self._auth_header(),
             "Accept": "application/json",
             "User-Agent": "kaggle-run/0.1.0",
+            "Content-Type": "application/json; charset=utf-8",
         }
-        data: bytes | None = None
-        if json_body is not None:
-            data = json.dumps(json_body).encode("utf-8")
-            headers["Content-Type"] = "application/json; charset=utf-8"
+        data = json.dumps(json_body).encode("utf-8")
 
-        req = urllib.request.Request(url, data=data, headers=headers, method=method.upper())
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
                 if not raw.strip():
                     return {}
-                return json.loads(raw)
+                parsed_resp = json.loads(raw)
+            # The API can also report failures inside a 200 body: {"code": 4xx, "message": ...}.
+            if isinstance(parsed_resp, dict) and isinstance(parsed_resp.get("code"), int) and parsed_resp["code"] >= 400:
+                code = parsed_resp["code"]
+                raise KaggleApiError(f"HTTP {code} on {endpoint}: {parsed_resp.get('message', '')}", status_code=code)
+            return parsed_resp
         except urllib.error.HTTPError as exc:
             try:
                 err_body = exc.read().decode("utf-8", errors="replace")
@@ -219,38 +208,7 @@ class RestKaggleClient:
                 ) from exc
             raise KaggleApiError(f"HTTP {exc.code} on {endpoint}: {detail_str}", status_code=exc.code) from exc
         except urllib.error.URLError as exc:
-            err = KaggleApiError(f"Unable to reach Kaggle ({base or self.base_url}): {exc.reason}")
-            err.unreachable = True
-            raise err from exc
-
-    def _kernels_call(
-        self,
-        rpc_method: str,
-        legacy_method: str,
-        legacy_endpoint: str,
-        *,
-        params: dict[str, str] | None = None,
-        json_body: dict[str, Any] | None = None,
-    ) -> Any:
-        """Call the new `api.kaggle.com/v1/kernels.KernelsApiService/<rpc_method>` route, falling back
-        to the legacy `/api/v1` route when the new one is missing or unreachable."""
-        if self._rpc_base:
-            body = dict(params or {}) if params is not None else (json_body or {})
-            try:
-                return self._request_json(
-                    "POST",
-                    f"{KERNELS_SERVICE}/{rpc_method}",
-                    json_body=body,
-                    base_url=self._rpc_base,
-                )
-            except KaggleAuthError:
-                raise
-            except KaggleApiError as exc:
-                if not (exc.unreachable or exc.status_code in _ROUTE_MISSING_CODES):
-                    raise
-                if exc.unreachable or exc.status_code in _ROUTE_UNAVAILABLE_CODES:
-                    self._rpc_base = None  # don't retry the new route for the rest of this session
-        return self._request_json(legacy_method, legacy_endpoint, params=params, json_body=json_body)
+            raise KaggleApiError(f"Unable to reach Kaggle ({self.base_url}): {exc.reason}") from exc
 
     @staticmethod
     def _extract_items(resp: Any, key: str) -> list[dict[str, Any]]:
@@ -261,8 +219,7 @@ class RestKaggleClient:
         return []
 
     def verify_credentials(self) -> str:
-        params: dict[str, str] = {"group": "profile", "pageSize": "1"}
-        resp = self._request_json("GET", "/kernels/list", params=params)
+        resp = self._rpc(KERNELS_SERVICE, "ListKernels", {"group": "PROFILE", "pageSize": 1})
         detected_user = self.credentials.username
         items = self._extract_items(resp, "kernels")
         if not detected_user and items:
@@ -274,10 +231,7 @@ class RestKaggleClient:
 
     def _kernel_exists(self, owner: str, slug: str) -> bool:
         try:
-            resp = self._kernels_call(
-                "GetKernelSessionStatus", "GET", "/kernels/status",
-                params={"userName": owner, "kernelSlug": slug},
-            )
+            resp = self._rpc(KERNELS_SERVICE, "GetKernelSessionStatus", {"userName": owner, "kernelSlug": slug})
             if isinstance(resp, dict) and resp.get("status"):
                 return True
             return True
@@ -292,12 +246,12 @@ class RestKaggleClient:
         if self.credentials.username and self.credentials.username not in {"auto", "your-kaggle-username", "ton-pseudo-kaggle"}:
             return self.credentials.username
         queries = (
-            ("/kernels/list", {"group": "profile", "pageSize": "5"}, "kernels"),
-            ("/datasets/list", {"group": "my", "pageSize": "5"}, "datasets"),
+            (KERNELS_SERVICE, "ListKernels", {"group": "PROFILE", "pageSize": 5}, "kernels"),
+            (DATASETS_SERVICE, "ListDatasets", {"group": "DATASET_SELECTION_GROUP_MY", "pageSize": 5}, "datasets"),
         )
-        for endpoint, params, list_key in queries:
+        for service, method, body, list_key in queries:
             try:
-                resp = self._request_json("GET", endpoint, params=params)
+                resp = self._rpc(service, method, body)
                 for item in self._extract_items(resp, list_key):
                     if "/" in str(item.get("ref", "")):
                         candidate = _normalize_kernel_ref(str(item["ref"])).split("/", 1)[0].strip()
@@ -345,9 +299,9 @@ class RestKaggleClient:
         if exists:
             payload["slug"] = kernel_id
         else:
-            payload["id"] = None
+            payload["id"] = None  # omitted from the request (new kernel)
 
-        resp = self._kernels_call("SaveKernel", "POST", "/kernels/push", json_body=payload)
+        resp = self._rpc(KERNELS_SERVICE, "SaveKernel", payload)
         if not isinstance(resp, dict):
             raise KaggleApiError(f"Unexpected Kaggle push response: {resp!r}")
 
@@ -363,10 +317,7 @@ class RestKaggleClient:
 
     def get_status(self, kernel_id: str) -> KernelStatus:
         owner, slug = _split_kernel_id(kernel_id)
-        resp = self._kernels_call(
-            "GetKernelSessionStatus", "GET", "/kernels/status",
-            params={"userName": owner, "kernelSlug": slug},
-        )
+        resp = self._rpc(KERNELS_SERVICE, "GetKernelSessionStatus", {"userName": owner, "kernelSlug": slug})
         if not isinstance(resp, dict):
             return KernelStatus(status="unknown", raw_status=str(resp))
         raw_status = str(resp.get("status", "unknown"))
@@ -390,10 +341,8 @@ class RestKaggleClient:
         seen_tokens: set[str] = set()
         page_token = ""
         while True:
-            params = {"userName": owner, "kernelSlug": slug}
-            if page_token:
-                params["pageToken"] = page_token
-            resp = self._kernels_call("ListKernelSessionOutput", "GET", "/kernels/output", params=params)
+            body: dict[str, Any] = {"userName": owner, "kernelSlug": slug, "pageToken": page_token or None}
+            resp = self._rpc(KERNELS_SERVICE, "ListKernelSessionOutput", body)
             if not isinstance(resp, dict):
                 break
             for item in resp.get("files") or []:

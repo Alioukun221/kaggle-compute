@@ -77,17 +77,15 @@ class _MockKaggleTransport:
             )
         parsed = urllib.parse.urlparse(url)
 
-        if method == "GET" and parsed.path == "/api/v1/kernels/list":
-            qs = urllib.parse.parse_qs(parsed.query)
-            if "mine" in qs:
-                raise urllib.error.HTTPError(
-                    url, 400, "Bad Request", hdrs=None, fp=io.BytesIO(b"{\"message\":\"Invalid field 'mine'\"}")  # type: ignore[arg-type]
-                )
-            return _FakeHttpResponse(json.dumps([{"ref": "alice/demo"}]).encode("utf-8"))
+        rpc = parsed.path.removeprefix("/api/v1/") if method == "POST" else ""
+        req_json = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
 
-        if method == "GET" and parsed.path == "/api/v1/kernels/status":
-            qs = urllib.parse.parse_qs(parsed.query)
-            if qs.get("userName", [""])[0] != "alice":
+        if rpc == "kernels.KernelsApiService/ListKernels":
+            assert req_json.get("group") == "PROFILE", req_json
+            return _FakeHttpResponse(json.dumps({"kernels": [{"ref": "alice/demo"}]}).encode("utf-8"))
+
+        if rpc == "kernels.KernelsApiService/GetKernelSessionStatus":
+            if req_json.get("userName") != "alice":
                 raise urllib.error.HTTPError(
                     url, 403, "Forbidden", hdrs=None, fp=io.BytesIO(b"{\"message\":\"Permission 'users.get' was denied\"}")  # type: ignore[arg-type]
                 )
@@ -101,7 +99,7 @@ class _MockKaggleTransport:
                 json.dumps({"status": status, "failureMessage": ""}).encode("utf-8")
             )
 
-        if method == "POST" and parsed.path == "/api/v1/kernels/push":
+        if rpc == "kernels.KernelsApiService/SaveKernel":
             self.last_push_payload = json.loads(body_bytes.decode("utf-8"))
             self.exists = True
             return _FakeHttpResponse(
@@ -114,7 +112,7 @@ class _MockKaggleTransport:
                 ).encode("utf-8")
             )
 
-        if method == "GET" and parsed.path == "/api/v1/kernels/output":
+        if rpc == "kernels.KernelsApiService/ListKernelSessionOutput":
             return _FakeHttpResponse(
                 json.dumps(
                     {
@@ -310,53 +308,54 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
 
         def fake_urlopen(req, timeout=60.0):
             parsed = urllib.parse.urlparse(req.full_url)
-            if parsed.path.endswith("/kernels/output"):
-                token = urllib.parse.parse_qs(parsed.query).get("pageToken", [""])[0]
+            if parsed.path.endswith("/ListKernelSessionOutput"):
+                token = json.loads(req.data).get("pageToken", "")
                 return _FakeHttpResponse(json.dumps(pages[token]).encode("utf-8"))
             return _FakeHttpResponse(parsed.path.encode("utf-8"))
 
-        client = RestKaggleClient(KaggleCredentials(username="alice", key="secretkey12345"), base_url="https://mock/api/v1")
+        client = RestKaggleClient(KaggleCredentials(username="alice", key="secretkey12345"), base_url="https://mock/v1")
         with tempfile.TemporaryDirectory() as tmp, patch("urllib.request.urlopen", side_effect=fake_urlopen):
             res = client.download_outputs("alice/proj", Path(tmp))
             names = sorted(str(p.relative_to(Path(tmp).resolve())) for p in res.downloaded_files)
         self.assertEqual(names, ["a.txt", "c.txt", "sub/b.txt"])
 
-    def test_status_uses_rpc_route_with_legacy_fallback(self) -> None:
+    def test_rpc_requests_use_official_route_without_fallback(self) -> None:
         from krc.config import KaggleCredentials
+        from krc.kaggle_client import KaggleApiError, KaggleAuthError
 
-        calls: list[tuple[str, str]] = []
+        calls: list[tuple[str, str, dict]] = []
 
-        def make(rpc_code):
+        def make(code=None, body_code=None):
             def fake_urlopen(req, timeout=60.0):
-                parsed = urllib.parse.urlparse(req.full_url)
-                calls.append((req.get_method(), f"{parsed.netloc}{parsed.path}"))
-                if parsed.netloc == "api.kaggle.com":
-                    if rpc_code:
-                        raise urllib.error.HTTPError(req.full_url, rpc_code, "x", {}, io.BytesIO(b"{}"))
-                    self.assertEqual(json.loads(req.data), {"userName": "alice", "kernelSlug": "proj"})
-                    return _FakeHttpResponse(json.dumps({"status": "COMPLETE"}).encode("utf-8"))
-                return _FakeHttpResponse(json.dumps({"status": "RUNNING"}).encode("utf-8"))
+                calls.append((req.get_method(), req.full_url, json.loads(req.data)))
+                if code:
+                    raise urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(b'{"message":"nope"}'))
+                if body_code:
+                    return _FakeHttpResponse(json.dumps({"code": body_code, "message": "denied"}).encode("utf-8"))
+                return _FakeHttpResponse(json.dumps({"status": "COMPLETE"}).encode("utf-8"))
             return fake_urlopen
 
         creds = KaggleCredentials(username="alice", key="secretkey12345")
-        with patch("urllib.request.urlopen", side_effect=make(None)):
+        with patch("urllib.request.urlopen", side_effect=make()):
             self.assertEqual(RestKaggleClient(creds).get_status("alice/proj").status, "complete")
-        self.assertEqual(calls, [("POST", "api.kaggle.com/v1/kernels.KernelsApiService/GetKernelSessionStatus")])
+        self.assertEqual(
+            calls,
+            [("POST", "https://api.kaggle.com/v1/kernels.KernelsApiService/GetKernelSessionStatus",
+              {"userName": "alice", "kernelSlug": "proj"})],
+        )
 
-        calls.clear()
-        client = RestKaggleClient(creds)
-        with patch("urllib.request.urlopen", side_effect=make(501)):
-            self.assertEqual(client.get_status("alice/proj").status, "running")
-            client.get_status("alice/proj")
-        # 501 -> legacy fallback, and the new route is not retried afterwards
-        self.assertEqual([c[1].split("/")[0] for c in calls], ["api.kaggle.com", "www.kaggle.com", "www.kaggle.com"])
+        # Errors are raised as-is: no legacy fallback, a single request each time.
+        for code, exc_type in ((401, KaggleAuthError), (404, KaggleApiError), (501, KaggleApiError)):
+            calls.clear()
+            with patch("urllib.request.urlopen", side_effect=make(code=code)):
+                with self.assertRaises(exc_type):
+                    RestKaggleClient(creds).get_status("alice/proj")
+            self.assertEqual(len(calls), 1)
 
-        calls.clear()
-        with patch("urllib.request.urlopen", side_effect=make(401)):
-            from krc.kaggle_client import KaggleAuthError
-            with self.assertRaises(KaggleAuthError):
+        # Failures reported inside a 200 body are errors too.
+        with patch("urllib.request.urlopen", side_effect=make(body_code=403)):
+            with self.assertRaises(KaggleApiError):
                 RestKaggleClient(creds).get_status("alice/proj")
-        self.assertEqual(len(calls), 1)  # auth errors never fall back
 
     def test_end_to_end_cli_with_mock_kaggle_server(self) -> None:
         transport = _MockKaggleTransport()
