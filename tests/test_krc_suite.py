@@ -296,6 +296,31 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
             with self.assertRaises(BundleError):
                 prepare_bundle(Path(tmp), cfg)
 
+    def test_download_outputs_follows_next_page_token(self) -> None:
+        from krc.config import KaggleCredentials
+
+        pages = {
+            "": {"files": [{"fileName": "a.txt", "url": "https://s.mock/a"}], "nextPageToken": "T2"},
+            "T2": {
+                "files": [{"fileName": "a.txt", "url": "https://s.mock/a"}, {"fileName": "sub/b.txt", "url": "https://s.mock/b"}],
+                "nextPageToken": "T3",
+            },
+            "T3": {"files": [{"fileName": "c.txt", "url": "https://s.mock/c"}]},
+        }
+
+        def fake_urlopen(req, timeout=60.0):
+            parsed = urllib.parse.urlparse(req.full_url)
+            if parsed.path.endswith("/kernels/output"):
+                token = urllib.parse.parse_qs(parsed.query).get("pageToken", [""])[0]
+                return _FakeHttpResponse(json.dumps(pages[token]).encode("utf-8"))
+            return _FakeHttpResponse(parsed.path.encode("utf-8"))
+
+        client = RestKaggleClient(KaggleCredentials(username="alice", key="secretkey12345"), base_url="https://mock/api/v1")
+        with tempfile.TemporaryDirectory() as tmp, patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            res = client.download_outputs("alice/proj", Path(tmp))
+            names = sorted(str(p.relative_to(Path(tmp).resolve())) for p in res.downloaded_files)
+        self.assertEqual(names, ["a.txt", "c.txt", "sub/b.txt"])
+
     def test_end_to_end_cli_with_mock_kaggle_server(self) -> None:
         transport = _MockKaggleTransport()
 

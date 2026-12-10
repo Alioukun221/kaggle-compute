@@ -337,19 +337,36 @@ class RestKaggleClient:
 
     def download_outputs(self, kernel_id: str, dest_dir: Path) -> DownloadResult:
         owner, slug = _split_kernel_id(kernel_id)
-        resp = self._request_json(
-            "GET",
-            "/kernels/output",
-            params={"userName": owner, "kernelSlug": slug},
-        )
         target_root = dest_dir.resolve()
         target_root.mkdir(parents=True, exist_ok=True)
         result = DownloadResult(output_dir=target_root)
 
-        if not isinstance(resp, dict):
-            return result
+        # `/kernels/output` is paginated: follow `nextPageToken` until exhausted.
+        files: list[Any] = []
+        seen_names: set[str] = set()
+        log_raw: Any = ""
+        seen_tokens: set[str] = set()
+        page_token = ""
+        while True:
+            params = {"userName": owner, "kernelSlug": slug}
+            if page_token:
+                params["pageToken"] = page_token
+            resp = self._request_json("GET", "/kernels/output", params=params)
+            if not isinstance(resp, dict):
+                break
+            for item in resp.get("files") or []:
+                name = str(item.get("fileName") or item.get("name") or "") if isinstance(item, dict) else ""
+                if name in seen_names:
+                    continue
+                seen_names.add(name)
+                files.append(item)
+            if not log_raw:
+                log_raw = resp.get("log") or ""
+            page_token = str(resp.get("nextPageToken") or "")
+            if not page_token or page_token in seen_tokens:
+                break
+            seen_tokens.add(page_token)
 
-        files = resp.get("files") or []
         for item in files:
             if not isinstance(item, dict):
                 continue
@@ -367,7 +384,6 @@ class RestKaggleClient:
                 out_path.write_bytes(dl_resp.read())
             result.downloaded_files.append(out_path)
 
-        log_raw = resp.get("log") or ""
         raw_log_text = self._decode_kaggle_log(log_raw)
         if raw_log_text:
             cleaned_log = clean_kaggle_logs(raw_log_text)
