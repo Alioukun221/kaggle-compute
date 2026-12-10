@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kaggle-compute"
-version = "0.1.0"
+version = "0.1.1"
 description = "Run local Python & Deep Learning training scripts on Kaggle's free GPUs (P100 / 2xT4) in a single CLI command (e.g. krun run --gpu P100 train.py)."
 readme = "README.md"
 requires-python = ">=3.9"
