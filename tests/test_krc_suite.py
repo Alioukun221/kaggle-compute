@@ -321,6 +321,43 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
             names = sorted(str(p.relative_to(Path(tmp).resolve())) for p in res.downloaded_files)
         self.assertEqual(names, ["a.txt", "c.txt", "sub/b.txt"])
 
+    def test_status_uses_rpc_route_with_legacy_fallback(self) -> None:
+        from krc.config import KaggleCredentials
+
+        calls: list[tuple[str, str]] = []
+
+        def make(rpc_code):
+            def fake_urlopen(req, timeout=60.0):
+                parsed = urllib.parse.urlparse(req.full_url)
+                calls.append((req.get_method(), f"{parsed.netloc}{parsed.path}"))
+                if parsed.netloc == "api.kaggle.com":
+                    if rpc_code:
+                        raise urllib.error.HTTPError(req.full_url, rpc_code, "x", {}, io.BytesIO(b"{}"))
+                    self.assertEqual(json.loads(req.data), {"userName": "alice", "kernelSlug": "proj"})
+                    return _FakeHttpResponse(json.dumps({"status": "COMPLETE"}).encode("utf-8"))
+                return _FakeHttpResponse(json.dumps({"status": "RUNNING"}).encode("utf-8"))
+            return fake_urlopen
+
+        creds = KaggleCredentials(username="alice", key="secretkey12345")
+        with patch("urllib.request.urlopen", side_effect=make(None)):
+            self.assertEqual(RestKaggleClient(creds).get_status("alice/proj").status, "complete")
+        self.assertEqual(calls, [("POST", "api.kaggle.com/v1/kernels.KernelsApiService/GetKernelSessionStatus")])
+
+        calls.clear()
+        client = RestKaggleClient(creds)
+        with patch("urllib.request.urlopen", side_effect=make(501)):
+            self.assertEqual(client.get_status("alice/proj").status, "running")
+            client.get_status("alice/proj")
+        # 501 -> legacy fallback, and the new route is not retried afterwards
+        self.assertEqual([c[1].split("/")[0] for c in calls], ["api.kaggle.com", "www.kaggle.com", "www.kaggle.com"])
+
+        calls.clear()
+        with patch("urllib.request.urlopen", side_effect=make(401)):
+            from krc.kaggle_client import KaggleAuthError
+            with self.assertRaises(KaggleAuthError):
+                RestKaggleClient(creds).get_status("alice/proj")
+        self.assertEqual(len(calls), 1)  # auth errors never fall back
+
     def test_end_to_end_cli_with_mock_kaggle_server(self) -> None:
         transport = _MockKaggleTransport()
 
