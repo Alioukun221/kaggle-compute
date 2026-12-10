@@ -316,7 +316,7 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
         client = RestKaggleClient(KaggleCredentials(username="alice", key="secretkey12345"), base_url="https://mock/v1")
         with tempfile.TemporaryDirectory() as tmp, patch("urllib.request.urlopen", side_effect=fake_urlopen):
             res = client.download_outputs("alice/proj", Path(tmp))
-            names = sorted(str(p.relative_to(Path(tmp).resolve())) for p in res.downloaded_files)
+            names = sorted(p.relative_to(Path(tmp).resolve()).as_posix() for p in res.downloaded_files)
         self.assertEqual(names, ["a.txt", "c.txt", "sub/b.txt"])
 
     def test_rpc_requests_use_official_route_without_fallback(self) -> None:
