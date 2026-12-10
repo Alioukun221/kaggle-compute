@@ -38,9 +38,20 @@ pip install kaggle-compute
 - **Free GPU and TPU selection:** Target Kaggle's free accelerators directly from your terminal (`--gpu 2xT4` / `--gpu T4`, `--tpu`, or `--cpu`).
 - **Zero config required:** Run `krun run --gpu T4 train.py` inside any local directory without creating configuration files first.
 - **Multi-file project bundling:** Automatically packages your entire local codebase (`src/`, `configs/`, `requirements.txt`, or `.ipynb` notebooks) while excluding `.venv`, `.git`, and old checkpoints.
-- **Zero wasted GPU quota:** Uses Kaggle's official Kernels batch API (100% compliant with Kaggle ToS — no SSH tunnel hacks). The GPU spins up when your script starts and shuts down the second training ends, even if you close your laptop.
+- **Quota used only while your script runs:** Jobs run as regular Kaggle batch kernels, through the same API as the official `kaggle` CLI (no SSH tunnel). Once the script ends, the session ends, even if you close your laptop.
 - **Automatic artifact and clean log sync:** Only newly created or modified files (`checkpoints/best_model.pt`, `metrics.json`, plots...) are downloaded to `./outputs/`, alongside sanitized execution logs.
-- **Zero external dependencies:** Pure Python standard library (`>= 3.9`), ~33 KB wheel.
+- **Zero external dependencies:** Pure Python standard library (Python 3.9+). Tested on Linux, macOS and Windows.
+
+---
+
+## Scope: compute only
+
+`krun` is meant for one workflow: you prepare everything locally (data pipeline, model, training script), then borrow Kaggle's compute to run the training. It does **not** manage datasets, competitions or Kaggle data sources. Load your data from inside your script (a download, a public URL, or files bundled with your code).
+
+Things to know:
+- **Kaggle's limits apply:** free GPU/TPU quota, session time limits, and phone verification of your account. `krun` cannot change them.
+- **Code bundle limit:** your project is sent as a single archive of at most 45 MB. Use `.krcignore` to leave out large files.
+- **Depends on Kaggle's API:** `krun` calls the same API as the official CLI, but Kaggle does not guarantee it stays stable. If a Kaggle update breaks `krun`, please open an issue.
 
 ---
 
