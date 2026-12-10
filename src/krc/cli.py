@@ -1,4 +1,4 @@
-"""Command-line interface (CLI) for Kaggle Run (`krun` / `kaggle-run` / `krc`)."""
+"""Command-line interface (CLI) for Kaggle Run (`krun` / `kaggle-run` / `krc`)"""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from krc.runner import (
     load_history,
     run_local_smoke_test,
     submit_training_job,
+    update_run_record,
     watch_kernel_until_done,
 )
 
@@ -444,9 +445,11 @@ def _cmd_status(args: argparse.Namespace) -> int:
             client=client,
             poll_interval=args.poll_interval,
         )
+        update_run_record(project_dir, kernel_id, status=final)
         return 0 if final.is_success else 1
 
     st = client.get_status(kernel_id)
+    update_run_record(project_dir, kernel_id, status=st)
     if args.json:
         print(
             json.dumps(
@@ -478,6 +481,12 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     kernel_id = cfg.normalized_id()
     print(f"[krun] Downloading artifacts and logs into `{out_dir}`...")
     dl = client.download_outputs(kernel_id, out_dir)
+
+    try:
+        current = client.get_status(kernel_id)
+    except KaggleApiError:
+        current = None
+    update_run_record(project_dir, kernel_id, status=current, download=dl)
 
     if dl.downloaded_files:
         print(f"[krun] {len(dl.downloaded_files)} artifact(s) downloaded:")

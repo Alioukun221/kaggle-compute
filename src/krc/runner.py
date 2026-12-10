@@ -15,7 +15,7 @@ from typing import Callable
 from krc.bundler import BundleResult, prepare_bundle
 from krc.config import ProjectConfig, STATE_DIRNAME, save_internal_state
 from krc.kaggle_client import DownloadResult, KaggleBackend, KernelStatus
-from krc.results import detect_gpu_name_from_logs, format_size
+from krc.results import detect_gpu_name_from_logs, format_size, parse_krun_finish
 
 
 HISTORY_FILENAME = "history.json"
@@ -91,6 +91,63 @@ def save_run_record(project_dir: Path, record: RunRecord) -> None:
         json.dumps(trimmed, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+
+
+def _same_kernel(a: str, b: str) -> bool:
+    return a.strip().strip("/").lower() == b.strip().strip("/").lower()
+
+
+def update_run_record(
+    project_dir: Path,
+    kernel_id: str,
+    *,
+    status: KernelStatus | None = None,
+    download: DownloadResult | None = None,
+) -> RunRecord | None:
+    """Refresh the most recent history entry of `kernel_id` after `status` / `pull`.
+
+    Best-effort: returns None (and never raises) if there is no matching entry or the
+    history file cannot be written. Real timing is read from the remote runner's log
+    (`Finished at ...` / `Finished in ...s`). Without it, `finished_at` falls back to the time
+    the terminal status was first observed; `duration_seconds` is then execution time on
+    Kaggle only (queue time excluded).
+    """
+    try:
+        record = next(
+            (r for r in load_history(project_dir) if _same_kernel(r.kernel_slug, kernel_id)),
+            None,
+        )
+        if record is None:
+            return None
+
+        if status is not None and status.status != "unknown":
+            record.status = status.status
+            if status.failure_message:
+                record.failure_message = status.failure_message
+            if status.is_terminal and not record.finished_at:
+                record.finished_at = _utc_now_iso()
+
+        if download is not None:
+            root = download.output_dir
+            record.output_dir = str(root)
+            record.downloaded_files = [
+                p.relative_to(root).as_posix() if p.is_relative_to(root) else str(p)
+                for p in download.downloaded_files
+            ]
+            gpu_detected = detect_gpu_name_from_logs(download.log_text)
+            if gpu_detected:
+                record.gpu_name = gpu_detected
+            # Prefer the real timing printed by the remote runner over the observation time.
+            exec_secs, real_finish = parse_krun_finish(download.raw_log_text or download.log_text)
+            if real_finish:
+                record.finished_at = real_finish
+            if exec_secs is not None and record.duration_seconds is None:
+                record.duration_seconds = exec_secs
+
+        save_run_record(project_dir, record)
+        return record
+    except OSError:
+        return None
 
 
 def run_local_smoke_test(

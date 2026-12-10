@@ -32,7 +32,8 @@ from krc.config import (
 )
 from krc.kaggle_client import RestKaggleClient, normalize_kernel_status
 from krc.results import collect_student_artifacts, detect_gpu_name_from_logs
-from krc.runner import load_history, run_local_smoke_test
+from krc.runner import RunRecord, load_history, run_local_smoke_test, save_run_record, update_run_record
+from krc.kaggle_client import DownloadResult, KernelStatus
 
 
 class _FakeHttpResponse:
@@ -444,6 +445,50 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
                         os.environ.pop(k, None)
                     else:
                         os.environ[k] = v
+
+    def test_update_run_record_after_detached_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            save_run_record(
+                proj,
+                RunRecord(
+                    run_id="run__1",
+                    kernel_slug="alice/my-kernel",
+                    entrypoint="sweep.py",
+                    accelerator="GPU:2xT4",
+                    status="queued",
+                    url="https://www.kaggle.com/code/alice/my-kernel",
+                    started_at="2026-12-10T13:57:28Z",
+                ),
+            )
+            out = proj / "outputs"
+            (out / "report").mkdir(parents=True)
+            weights = out / "report" / "a.csv"
+            weights.write_text("x", encoding="utf-8")
+            dl = DownloadResult(
+                output_dir=out,
+                downloaded_files=[weights],
+                log_text="[krun] Detected GPU : 0, Tesla T4, 15360 MiB",
+                raw_log_text=(
+                    "[krun] Finished in 5069.6s (exit_code=0, 45 output file(s))\n"
+                    "[krun] Finished at 2026-12-10T15:22:10Z\n"
+                ),
+            )
+
+            self.assertIsNone(update_run_record(proj, "bob/other", status=KernelStatus("complete", "COMPLETE")))
+            rec = update_run_record(
+                proj,
+                "alice/my-kernel",
+                status=KernelStatus("complete", "COMPLETE"),
+                download=dl,
+            )
+            self.assertIsNotNone(rec)
+            saved = load_history(proj)[0]
+            self.assertEqual(saved.status, "complete")
+            self.assertEqual(saved.finished_at, "2026-12-10T15:22:10Z")
+            self.assertEqual(saved.duration_seconds, 5069.6)
+            self.assertEqual(saved.downloaded_files, ["report/a.csv"])
+            self.assertIn("T4", saved.gpu_name)
 
     def test_cli_gpu_model_selection_shorthand_and_script_args(self) -> None:
         """Teste `run --gpu P100 train.py`, `--gpu T4 train.py --epochs 10`, `--gpu train.py` et raccourci sans `run`."""

@@ -268,6 +268,7 @@ def main() -> int:
         _log(
             f"Finished in {{elapsed:.1f}}s (exit_code={{exit_code}}, {{synced}} output file(s) saved to {{kaggle_working}})."
         )
+        _log(f"Finished at {{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}}")
         shutil.rmtree(workspace_dir, ignore_errors=True)
 
     return exit_code
