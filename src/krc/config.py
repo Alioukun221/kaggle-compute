@@ -280,6 +280,13 @@ def clear_credentials(config_dir: Path | None = None) -> list[Path]:
     return removed
 
 
+def permissions_note() -> str:
+    """Short, OS-accurate description of how credential files are protected."""
+    if os.name == "posix":
+        return "(chmod 600)"
+    return "(in your user profile folder; chmod 600 is not enforced on this OS)"
+
+
 def _secure_permissions(path: Path) -> None:
     """Apply 0600 permissions (owner read/write only) on Unix/macOS."""
     try:

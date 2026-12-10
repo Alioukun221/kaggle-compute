@@ -20,6 +20,7 @@ from krc.config import (
     clear_credentials,
     import_credentials_file,
     load_credentials,
+    permissions_note,
     resolve_gpu_spec,
     resolve_tpu_spec,
     save_access_token,
@@ -146,13 +147,13 @@ def _cmd_auth(args: argparse.Namespace) -> int:
             raise ConfigError("No token entered.")
         if token_val.startswith("KGAT_") or not user_val:
             target = save_access_token(token_val, username=user_val or None, config_dir=config_dir)
-            print(f"[krun] Kaggle token saved to {target} (chmod 600).")
+            print(f"[krun] Kaggle token saved to {target} {permissions_note()}.")
         else:
             target = save_credentials(user_val, token_val, config_dir=config_dir)
-            print(f"[krun] Credentials saved to {target} (chmod 600).")
+            print(f"[krun] Credentials saved to {target} {permissions_note()}.")
     elif args.token:
         target = save_access_token(args.token, username=args.username, config_dir=config_dir)
-        print(f"[krun] Kaggle token saved to {target} (chmod 600).")
+        print(f"[krun] Kaggle token saved to {target} {permissions_note()}.")
         if args.username:
             print(f"[krun] Kaggle username saved: {args.username}")
     elif args.from_file:
@@ -160,18 +161,18 @@ def _cmd_auth(args: argparse.Namespace) -> int:
         if src_path.exists() and src_path.read_text(encoding="utf-8", errors="replace").strip().startswith("KGAT_"):
             tok = src_path.read_text(encoding="utf-8").strip()
             target = save_access_token(tok, username=args.username, config_dir=config_dir)
-            print(f"[krun] KGAT token imported to {target} (chmod 600).")
+            print(f"[krun] KGAT token imported to {target} {permissions_note()}.")
         else:
             target, creds = import_credentials_file(src_path, config_dir=config_dir)
-            print(f"[krun] Credentials imported to {target} (chmod 600).")
+            print(f"[krun] Credentials imported to {target} {permissions_note()}.")
             print(f"[krun] Configured account: {creds.username}")
     elif args.username and args.key:
         if args.key.strip().startswith("KGAT_"):
             target = save_access_token(args.key, username=args.username, config_dir=config_dir)
-            print(f"[krun] KGAT token saved to {target} (chmod 600).")
+            print(f"[krun] KGAT token saved to {target} {permissions_note()}.")
         else:
             target = save_credentials(args.username, args.key, config_dir=config_dir)
-            print(f"[krun] Credentials saved to {target} (chmod 600).")
+            print(f"[krun] Credentials saved to {target} {permissions_note()}.")
     elif args.username or args.key:
         raise ConfigError("Provide `--token KGAT_...` (with optional `--username`), or `--username` + `--key`.")
 

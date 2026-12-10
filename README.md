@@ -51,7 +51,7 @@ pip install kaggle-compute
 1. Go to **[https://www.kaggle.com/settings](https://www.kaggle.com/settings)**.
    > **Important:** Make sure your Kaggle account is **phone-verified** in Settings — Kaggle requires phone verification to enable free GPU accelerators and Internet access inside Kernels.
 2. Scroll to the **API** section and click **Create New Token** to generate a personal `KGAT_...` token (or download `kaggle.json`).
-3. Save your token locally (stored in `~/.kaggle/` with `chmod 600` permissions) using any of the options below:
+3. Save your token locally (stored in `~/.kaggle/`, with `chmod 600` permissions on Linux and macOS) using any of the options below:
 
 ```bash
 # Option A (recommended): Interactive hidden prompt (keeps your token out of shell history)
