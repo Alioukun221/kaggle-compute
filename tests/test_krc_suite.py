@@ -357,6 +357,63 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
             with self.assertRaises(KaggleApiError):
                 RestKaggleClient(creds).get_status("alice/proj")
 
+    def test_bundle_over_kaggle_source_limit_is_rejected_locally(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "train.py").write_text("print('hi')\n", encoding="utf-8")
+            (proj / "data.dat").write_bytes(os.urandom(900 * 1000))  # incompressible, > 750 KB
+            cfg = ProjectConfig.from_dict({"kernel_slug": "alice/demo", "entrypoint": "train.py"})
+            with self.assertRaises(BundleError) as ctx:
+                prepare_bundle(proj, cfg)
+            self.assertIn("1 MB", str(ctx.exception))
+            self.assertIn("Dataset", str(ctx.exception))
+
+            (proj / "data.dat").write_bytes(os.urandom(300 * 1000))  # fits
+            bundle = prepare_bundle(proj, cfg)
+            self.assertLess(bundle.code_file_path.stat().st_size, 1024 * 1024)
+
+    def test_kernel_exists_and_409_safety_net(self) -> None:
+        from krc.config import KaggleCredentials
+        from krc.kaggle_client import PushResponse
+
+        def http_error(req, code, message):
+            body = json.dumps({"code": code, "message": message}).encode("utf-8")
+            return urllib.error.HTTPError(req.full_url, code, "x", {}, io.BytesIO(body))
+
+        state = {"pushes": []}
+
+        def fake_urlopen(req, timeout=60.0):
+            method = req.full_url.rsplit("/", 1)[-1]
+            body = json.loads(req.data)
+            if method == "GetKernelSessionStatus":
+                if body["kernelSlug"] == "draft":
+                    raise http_error(req, 404, "No runs found for this kernel.")
+                if body["kernelSlug"] == "ready":
+                    return _FakeHttpResponse(json.dumps({"status": "COMPLETE"}).encode("utf-8"))
+                raise http_error(req, 403, "Permission 'kernels.get' was denied")
+            if method == "SaveKernel":
+                state["pushes"].append(body)
+                if "slug" not in body:  # treated as new but the title is taken
+                    raise http_error(req, 409, 'The requested title "Demo" is already in use by a notebook.')
+                return _FakeHttpResponse(json.dumps({"ref": "alice/demo", "versionNumber": 2}).encode("utf-8"))
+            raise AssertionError(method)
+
+        client = RestKaggleClient(KaggleCredentials(username="alice", key="secretkey12345"), base_url="https://mock/v1")
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            self.assertTrue(client._kernel_exists("alice", "ready"))
+            self.assertTrue(client._kernel_exists("alice", "draft"))  # exists, never ran
+            self.assertFalse(client._kernel_exists("alice", "unknown"))
+
+            with tempfile.TemporaryDirectory() as tmp:
+                proj = Path(tmp)
+                (proj / "train.py").write_text("print('hi')\n", encoding="utf-8")
+                cfg = ProjectConfig.from_dict({"kernel_slug": "alice/demo", "title": "Demo", "entrypoint": "train.py"})
+                res = client.push_kernel(prepare_bundle(proj, cfg))
+            # first push (as new) hit a 409, then was retried as an update of `alice/demo`
+            self.assertEqual(len(state["pushes"]), 2)
+            self.assertEqual(state["pushes"][1]["slug"], "alice/demo")
+            self.assertEqual(res.version_number, 2)
+
     def test_end_to_end_cli_with_mock_kaggle_server(self) -> None:
         transport = _MockKaggleTransport()
 

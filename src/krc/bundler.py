@@ -14,8 +14,18 @@ from typing import Any
 from krc.config import ConfigError, ProjectConfig, load_ignore_patterns
 
 
-MAX_BUNDLE_BYTES = 45 * 1024 * 1024  # 45 MB compressed max for fast kernel pushes
-LARGE_FILE_WARN_BYTES = 5 * 1024 * 1024  # Warn above 5 MB
+# Kaggle rejects a kernel whose source is >= 1 MiB ("The kernel source must be less than 1 megabytes").
+# The project archive is embedded in the script as base64 (+33 %), plus ~5 KB of runner code, so the
+# compressed archive must stay under ~780 KB. 750 KB keeps a safety margin.
+KAGGLE_MAX_SOURCE_BYTES = 1024 * 1024
+MAX_BUNDLE_BYTES = 750 * 1000  # compressed archive
+LARGE_FILE_WARN_BYTES = 200 * 1000  # warn above 200 KB per file
+
+DATASET_HINT = (
+    "Kaggle limits a kernel's source to 1 MB, so only code and small files can travel with it. "
+    "Put larger data in a private Kaggle Dataset and list it under `datasets` in `krc.json` "
+    "(it is mounted under `/kaggle/input/datasets/<owner>/<dataset-name>/`), or download it inside your script."
+)
 
 
 class BundleError(RuntimeError):
@@ -106,10 +116,10 @@ def build_tar_gz_base64(file_entries: list[tuple[Path, str]]) -> tuple[str, int]
 
     raw_bytes = buf.getvalue()
     if len(raw_bytes) > MAX_BUNDLE_BYTES:
-        mb = len(raw_bytes) / (1024 * 1024)
+        kb = len(raw_bytes) / 1000
         raise BundleError(
-            f"Code archive is too large ({mb:.1f} MB > 45 MB). "
-            "Add large binary files to `.krcignore` and load datasets directly inside your script."
+            f"Code archive is too large ({kb:.0f} KB compressed > {MAX_BUNDLE_BYTES // 1000} KB). "
+            f"{DATASET_HINT} You can also exclude files with `.krcignore`."
         )
     b64 = base64.b64encode(raw_bytes).decode("ascii")
     return b64, len(raw_bytes)
@@ -401,6 +411,12 @@ def prepare_bundle(
             install_requirements=config.install_requirements,
             requirements_file=config.requirements_file,
             enable_internet=config.enable_internet,
+        )
+
+    if len(rendered_code.encode("utf-8")) >= KAGGLE_MAX_SOURCE_BYTES:
+        raise BundleError(
+            f"Generated kernel source is {len(rendered_code) / 1048576:.2f} MB, above Kaggle's 1 MB limit. "
+            f"{DATASET_HINT}"
         )
 
     code_file_path = target_staging / code_filename

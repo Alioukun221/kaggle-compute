@@ -230,14 +230,18 @@ class RestKaggleClient:
         return f"Kaggle authentication verified ({user_label})."
 
     def _kernel_exists(self, owner: str, slug: str) -> bool:
+        """True if the kernel exists for this user (even if it has never run)."""
         try:
-            resp = self._rpc(KERNELS_SERVICE, "GetKernelSessionStatus", {"userName": owner, "kernelSlug": slug})
-            if isinstance(resp, dict) and resp.get("status"):
-                return True
+            self._rpc(KERNELS_SERVICE, "GetKernelSessionStatus", {"userName": owner, "kernelSlug": slug})
             return True
         except KaggleApiError as exc:
             msg = str(exc).lower()
-            if "404" in msg or "403" in msg or "not found" in msg:
+            # A kernel that exists but has no session yet (e.g. a previous push was rejected) answers
+            # 404 "No runs found for this kernel": it exists, so it must be updated, not re-created.
+            if exc.status_code == 404 and "no runs" in msg:
+                return True
+            # An unknown kernel answers 403 "Permission 'kernels.get' was denied" (or a plain 404).
+            if exc.status_code in (403, 404) or "not found" in msg:
                 return False
             raise
 
@@ -301,7 +305,16 @@ class RestKaggleClient:
         else:
             payload["id"] = None  # omitted from the request (new kernel)
 
-        resp = self._rpc(KERNELS_SERVICE, "SaveKernel", payload)
+        try:
+            resp = self._rpc(KERNELS_SERVICE, "SaveKernel", payload)
+        except KaggleApiError as exc:
+            # Safety net: the title is taken by a kernel we thought was new -> update it instead.
+            if exc.status_code == 409 and "slug" not in payload and has_known_owner:
+                payload.pop("id", None)
+                payload["slug"] = kernel_id
+                resp = self._rpc(KERNELS_SERVICE, "SaveKernel", payload)
+            else:
+                raise
         if not isinstance(resp, dict):
             raise KaggleApiError(f"Unexpected Kaggle push response: {resp!r}")
 
