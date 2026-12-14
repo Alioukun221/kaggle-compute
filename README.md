@@ -46,7 +46,7 @@ pip install kaggle-compute
 
 ## Scope: compute only
 
-`krun` is meant for one workflow: you prepare everything locally (data pipeline, model, training script), then borrow Kaggle's compute to run the training. It does **not** create or upload datasets for you. Small files travel with your code; larger data comes from a Kaggle Dataset you publish yourself, or from a download inside your script.
+`krun` is meant for one workflow: you prepare everything locally (data pipeline, model, training script), then borrow Kaggle's compute to run the training. It does **not** preprocess or manage your data. Small files travel with your code; larger data goes through a private Kaggle Dataset (`krun data push`), or a download inside your script.
 
 Things to know:
 - **Kaggle's limits apply:** free GPU/TPU quota, session time limits, and phone verification of your account. `krun` cannot change them.
@@ -55,26 +55,35 @@ Things to know:
 
 ### Larger data: use a private Kaggle Dataset
 
-Preprocess locally, then publish the ready-to-use files (tensors, `.npy`, `.parquet`...) once as a private dataset, for example with the official CLI:
+Preprocess locally, put the ready-to-use files (tensors, `.npy`, `.parquet`...) in a folder (`./data` by default), then publish it once as a private dataset:
 
 ```bash
-# folder with your files + dataset-metadata.json ({"title": ..., "id": "your-username/my-data", "licenses": [...]})
-kaggle datasets create -p ./my-data
+pip install kaggle            # only needed for this command: it does the actual upload
+krun data push                # uploads ./data (creates the dataset, or a new version if it exists)
+krun data push ./my-folder --name your-username/my-data -m "v2"
 ```
 
-Then list it in `krc.json`:
+Then list the dataset in `krc.json`:
 
 ```json
-{ "datasets": ["your-username/my-data"] }
+{ "datasets": ["your-username/my-data"], "data_dir": "data" }
 ```
 
-Inside the Kaggle session the files are mounted read-only under `/kaggle/input/datasets/<owner>/<dataset-name>/`:
+In your training script, read the data from `KRC_DATA_DIR`. `krun` sets it to the local `data_dir` for `krun check`, and to the dataset's mount point on Kaggle (`/kaggle/input/datasets/<owner>/<dataset-name>`), so the same code runs in both places:
 
 ```python
-data = torch.load("/kaggle/input/datasets/your-username/my-data/train.pt")
+import os
+from pathlib import Path
+
+data_dir = Path(os.environ.get("KRC_DATA_DIR", "data"))   # "data" when you run `python train.py` yourself
+train = torch.load(data_dir / "train.pt")
 ```
 
-The dataset is uploaded once and reused by every run, and no extra token is needed (a private Hugging Face token, for instance, would otherwise end up in your kernel's source). Keep your results in the folder given by `KRC_OUTPUT_DIR`, and `krun pull` brings them back.
+Notes:
+- With `datasets` set, the local `data_dir` is **not** bundled with your code (it would exceed the size limit).
+- The dataset is uploaded once and reused by every run, and no extra token is needed (a private Hugging Face token, for instance, would otherwise end up in your kernel's source).
+- Sub-folders are zipped for upload and extracted by Kaggle. If you list several datasets, `KRC_DATA_DIR` points to the first one; use the full `/kaggle/input/datasets/...` path for the others.
+- Keep your results in the folder given by `KRC_OUTPUT_DIR`, and `krun pull` brings them back.
 
 ---
 
