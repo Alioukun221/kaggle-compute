@@ -11,3 +11,4 @@ outputs/
 krc.json
 .krcignore
 .DS_Store
+architecture.md
