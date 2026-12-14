@@ -28,6 +28,7 @@ from krc.config import (
     slugify_kaggle,
     title_from_slug,
 )
+from krc.datasets import publish_dataset, read_metadata_ref
 from krc.kaggle_client import KaggleApiError, KaggleAuthError, create_kaggle_client
 from krc.results import clean_kaggle_logs
 from krc.runner import (
@@ -41,6 +42,7 @@ from krc.runner import (
 
 KNOWN_SUBCOMMANDS = {
     "auth",
+    "data",
     "init",
     "check",
     "bundle",
@@ -432,6 +434,49 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_data(args: argparse.Namespace) -> int:
+    """`krun data push [folder]`: publish local (preprocessed) data as a private Kaggle Dataset."""
+    project_dir = Path(args.project_dir).expanduser().resolve()
+    cfg_path = project_dir / "krc.json"
+    cfg = ProjectConfig.load(project_dir) if cfg_path.exists() else None
+
+    if args.folder:
+        folder = Path(args.folder).expanduser().resolve()
+    else:
+        folder = project_dir / (cfg.data_dir if cfg else "data")
+
+    creds = load_credentials()
+    ref = args.name or read_metadata_ref(folder) or (cfg.datasets[0] if cfg and cfg.datasets else "")
+    if not ref:
+        raise ConfigError(
+            "No dataset name. Pass `--name your-username/my-data`, or list one under `datasets` in krc.json."
+        )
+    if "/" not in ref:
+        owner = creds.username if creds.username and creds.username != "auto" else ""
+        owner = owner or create_kaggle_client("auto", creds).discover_username()
+        ref = f"{owner}/{ref}"
+
+    result = publish_dataset(
+        folder,
+        ref,
+        title=args.title,
+        message=args.message,
+        public=args.public,
+        creds=creds,
+    )
+    verb = "created" if result.created else "new version uploaded"
+    print(f"[krun] Dataset {result.ref}: {verb} ({'public' if args.public else 'private'}).")
+    print(f"[krun] {result.url}")
+    if not result.ready:
+        print("[krun] Warning: the dataset is still processing on Kaggle; wait until it is `ready` before `krun run`.")
+    if result.nested_dirs:
+        print(f"[krun] Sub-folders were zipped for upload: {', '.join(result.nested_dirs)}")
+    owner, name = result.ref.split("/", 1)
+    print(f'[krun] Next: add `"datasets": ["{result.ref}"]` to krc.json. On Kaggle your script finds it in '
+          f"KRC_DATA_DIR (/kaggle/input/datasets/{owner}/{name}).")
+    return 0
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     project_dir = Path(args.project_dir).resolve()
     cfg = _load_effective_config(project_dir, args)
@@ -673,6 +718,17 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     p_logs.add_argument("--raw-logs", action="store_true", help="Show raw Kaggle logs without NbConvert filtering.")
     p_logs.add_argument("--backend", choices=["auto", "rest", "cli"], help="Kaggle API backend.")
     p_logs.set_defaults(func=_cmd_logs)
+
+    # data
+    p_data = sub.add_parser("data", help="Publish preprocessed data as a private Kaggle Dataset.")
+    p_data.add_argument("action", choices=["push"], help="`push`: create the dataset or upload a new version.")
+    p_data.add_argument("folder", nargs="?", help="Folder to upload (default: `data_dir` from krc.json, or ./data).")
+    p_data.add_argument("--name", metavar="OWNER/SLUG", help="Dataset name (default: from dataset-metadata.json or krc.json `datasets`).")
+    p_data.add_argument("--title", help="Dataset title (only used when creating it).")
+    p_data.add_argument("-m", "--message", default="", help="Version notes (when uploading a new version).")
+    p_data.add_argument("--public", action="store_true", help="Create the dataset as public (default: private).")
+    p_data.add_argument("-p", "--project-dir", default=".", help="Project directory.")
+    p_data.set_defaults(func=_cmd_data)
 
     # history
     p_hist = sub.add_parser("history", help="Show local history of submitted Kaggle runs.")

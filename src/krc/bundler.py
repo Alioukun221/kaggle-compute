@@ -132,6 +132,7 @@ def _generate_python_runner(
     install_requirements: bool,
     requirements_file: str,
     enable_internet: bool,
+    datasets: list[str] | None = None,
 ) -> str:
     """Generate the self-extracting `_krc_runner.py` executed on Kaggle's remote GPU worker."""
     config_payload = repr(
@@ -141,6 +142,7 @@ def _generate_python_runner(
             "install_requirements": install_requirements,
             "requirements_file": requirements_file,
             "enable_internet": enable_internet,
+            "datasets": list(datasets or []),
         }
     )
 
@@ -166,6 +168,23 @@ KRC_ARCHIVE_B64 = "{archive_b64}"
 
 def _log(msg: str) -> None:
     print(f"[krun] {{msg}}", flush=True)
+
+
+def _resolve_data_dir() -> str:
+    """Return where Kaggle mounted the first configured dataset ('' if none)."""
+    refs = KRC_META.get("datasets") or []
+    if not refs:
+        return ""
+    root = Path("/kaggle/input")
+    for ref in refs:
+        owner, _, name = str(ref).partition("/")
+        name = name or owner
+        for cand in (root / "datasets" / owner / name, root / name):
+            if cand.is_dir():
+                return str(cand)
+    found = sorted(p.as_posix() for p in root.glob("*/*")) if root.exists() else []
+    _log(f"Warning: dataset(s) {{refs}} not found under /kaggle/input (found: {{found[:10]}}).")
+    return ""
 
 
 def _print_gpu_diagnostics() -> None:
@@ -264,6 +283,10 @@ def main() -> int:
     )
     env["KRC_PROJECT_DIR"] = str(workspace_dir)
     env["KRC_OUTPUT_DIR"] = str(kaggle_working)
+    data_dir = _resolve_data_dir()
+    if data_dir:
+        env["KRC_DATA_DIR"] = data_dir
+        _log(f"KRC_DATA_DIR={{data_dir}}")
     env["PYTHONUNBUFFERED"] = "1"
 
     cmd = [sys.executable, "-u", KRC_META["entrypoint"], *KRC_META["args"]]
@@ -296,6 +319,7 @@ def _generate_notebook_with_bootstrap(
     install_requirements: bool,
     requirements_file: str,
     enable_internet: bool,
+    datasets: list[str] | None = None,
 ) -> str:
     """Inject a multi-file bootstrap cell into a `.ipynb` notebook when needed."""
     try:
@@ -306,7 +330,7 @@ def _generate_notebook_with_bootstrap(
     if not isinstance(nb_data, dict) or "cells" not in nb_data:
         raise BundleError(f"Unrecognized `.ipynb` structure in {notebook_path}.")
 
-    if not has_companion_files and not install_requirements:
+    if not has_companion_files and not install_requirements and not datasets:
         return json.dumps(nb_data, indent=1, ensure_ascii=False)
 
     bootstrap_lines = [
@@ -330,6 +354,20 @@ def _generate_notebook_with_bootstrap(
                 f"_req = _krc_dir / {requirements_file!r}\n",
                 "if _req.exists():\n",
                 "    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', '-r', str(_req)])\n",
+            ]
+        )
+    if datasets:
+        bootstrap_lines.extend(
+            [
+                "import os\n",
+                f"for _ref in {list(datasets)!r}:\n",
+                "    _owner, _, _name = _ref.partition('/')\n",
+                "    for _cand in (Path('/kaggle/input/datasets') / _owner / _name, Path('/kaggle/input') / (_name or _owner)):\n",
+                "        if _cand.is_dir():\n",
+                "            os.environ['KRC_DATA_DIR'] = str(_cand)\n",
+                "            break\n",
+                "    if 'KRC_DATA_DIR' in os.environ:\n",
+                "        break\n",
             ]
         )
     bootstrap_lines.append("print('[krun] Multi-file workspace ready:', _krc_dir)\n")
@@ -400,6 +438,7 @@ def prepare_bundle(
             install_requirements=config.install_requirements,
             requirements_file=config.requirements_file,
             enable_internet=config.enable_internet,
+            datasets=config.datasets,
         )
     else:
         kernel_type = "script"
@@ -411,6 +450,7 @@ def prepare_bundle(
             install_requirements=config.install_requirements,
             requirements_file=config.requirements_file,
             enable_internet=config.enable_internet,
+            datasets=config.datasets,
         )
 
     if len(rendered_code.encode("utf-8")) >= KAGGLE_MAX_SOURCE_BYTES:

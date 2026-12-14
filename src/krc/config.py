@@ -379,6 +379,7 @@ class ProjectConfig:
     install_requirements: bool = True
     requirements_file: str = "requirements.txt"
     output_dir: str = "outputs"
+    data_dir: str = "data"
     datasets: list[str] = field(default_factory=list)
     competitions: list[str] = field(default_factory=list)
     kernels: list[str] = field(default_factory=list)
@@ -439,6 +440,7 @@ class ProjectConfig:
             install_requirements=bool(raw.get("install_requirements", True)),
             requirements_file=str(raw.get("requirements_file", "requirements.txt")),
             output_dir=str(raw.get("output_dir", "outputs")),
+            data_dir=str(raw.get("data_dir", "data") or "data"),
             datasets=[str(x) for x in raw.get("datasets", [])],
             competitions=[str(x) for x in raw.get("competitions", [])],
             kernels=[str(x) for x in raw.get("kernels", [])],
@@ -581,6 +583,12 @@ def load_ignore_patterns(project_dir: Path, config: ProjectConfig) -> list[str]:
         out_clean = config.output_dir.strip("/ ")
         if out_clean and out_clean not in patterns:
             patterns.append(out_clean)
+
+    # With Kaggle Datasets configured, the local data folder is uploaded separately: never bundle it.
+    if config.datasets and config.data_dir:
+        data_clean = config.data_dir.strip("/ ")
+        if data_clean and data_clean not in patterns:
+            patterns.append(data_clean)
 
     ignore_file = project_dir.resolve() / IGNORE_FILENAME
     if ignore_file.exists():

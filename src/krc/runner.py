@@ -182,6 +182,8 @@ def run_local_smoke_test(
 
     env = os.environ.copy()
     env["KRC_OUTPUT_DIR"] = str(local_out)
+    # Same variable as on Kaggle, pointing at the local copy of the data.
+    env["KRC_DATA_DIR"] = str(project_dir.resolve() / config.data_dir)
     proc = subprocess.run([sys.executable, "-u", str(bundle.code_file_path)], env=env)
     return proc.returncode, local_out, bundle
 
