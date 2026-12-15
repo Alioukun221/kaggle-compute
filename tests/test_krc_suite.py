@@ -38,11 +38,11 @@ from krc.kaggle_client import DownloadResult, KernelStatus
 
 class _FakeHttpResponse:
     def __init__(self, body: bytes, status: int = 200) -> None:
-        self._body = body
+        self._buf = io.BytesIO(body)
         self.status = status
 
-    def read(self) -> bytes:
-        return self._body
+    def read(self, size: int = -1) -> bytes:
+        return self._buf.read(size)
 
     def __enter__(self) -> "_FakeHttpResponse":
         return self
@@ -487,6 +487,45 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
 
         env = ds.credentials_env(creds)
         self.assertEqual(env["KAGGLE_API_TOKEN"], creds.key)
+
+    def test_secret_files_are_never_bundled(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "train.py").write_text("print('hi')\n", encoding="utf-8")
+            (proj / "util.py").write_text("X = 1\n", encoding="utf-8")
+            for name in (".env", ".env.local", "key.pem", "kaggle.json", "id_rsa", ".netrc"):
+                (proj / name).write_text("SECRET=1\n", encoding="utf-8")
+            # An old krc.json whose own `exclude` list predates the secret rules still protects them.
+            cfg = ProjectConfig.from_dict({"kernel_slug": "alice/demo", "entrypoint": "train.py", "exclude": ["__pycache__"]})
+            bundle = prepare_bundle(proj, cfg)
+            self.assertEqual(sorted(bundle.included_files), ["train.py", "util.py"])
+
+    def test_watch_survives_transient_errors_but_not_auth_or_4xx(self) -> None:
+        from krc.kaggle_client import KaggleApiError, KaggleAuthError
+        from krc.runner import watch_kernel_until_done
+
+        class Flaky:
+            def __init__(self, errors):
+                self.errors = list(errors)
+
+            def get_status(self, kernel_id):
+                if self.errors:
+                    raise self.errors.pop(0)
+                return KernelStatus("complete", "COMPLETE")
+
+        quiet = lambda _msg: None
+        with patch("krc.runner.time.sleep"):
+            # network blip (no status code) and a 503, then success
+            flaky = Flaky([KaggleApiError("Unable to reach Kaggle"), KaggleApiError("HTTP 503", status_code=503)])
+            self.assertEqual(watch_kernel_until_done("a/b", flaky, poll_interval=0, log_fn=quiet).status, "complete")
+            # a client error or an auth error is raised immediately
+            with self.assertRaises(KaggleApiError):
+                watch_kernel_until_done("a/b", Flaky([KaggleApiError("HTTP 404", status_code=404)]), poll_interval=0, log_fn=quiet)
+            with self.assertRaises(KaggleAuthError):
+                watch_kernel_until_done("a/b", Flaky([KaggleAuthError("expired", status_code=401)]), poll_interval=0, log_fn=quiet)
+            # too many consecutive failures gives up
+            with self.assertRaises(KaggleApiError):
+                watch_kernel_until_done("a/b", Flaky([KaggleApiError("down")] * 10), poll_interval=0, log_fn=quiet)
 
     def test_end_to_end_cli_with_mock_kaggle_server(self) -> None:
         transport = _MockKaggleTransport()

@@ -17,6 +17,20 @@ CONFIG_FILENAME = "krc.json"
 IGNORE_FILENAME = ".krcignore"
 STATE_DIRNAME = ".krc"
 
+# Files that commonly hold credentials. They are ALWAYS left out of the bundle (even when a project's
+# own `exclude` list in krc.json predates this rule), because the bundle is stored as the kernel's source.
+SECRET_EXCLUDES: list[str] = [
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "kaggle.json",
+    "access_token",
+    "id_rsa",
+    "id_ed25519",
+    ".netrc",
+]
+
 DEFAULT_EXCLUDES: list[str] = [
     ".git",
     ".github",
@@ -579,6 +593,7 @@ def save_internal_state(
 def load_ignore_patterns(project_dir: Path, config: ProjectConfig) -> list[str]:
     """Merge `exclude` rules from configuration with an optional `.krcignore` file."""
     patterns = list(config.exclude)
+    patterns.extend(p for p in SECRET_EXCLUDES if p not in patterns)
     if config.output_dir:
         out_clean = config.output_dir.strip("/ ")
         if out_clean and out_clean not in patterns:

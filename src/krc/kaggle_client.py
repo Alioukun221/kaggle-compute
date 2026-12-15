@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from krc import __version__
 from krc.bundler import BundleResult
 from krc.config import KaggleCredentials, slugify_kaggle, title_from_slug
 from krc.results import clean_kaggle_logs
@@ -168,7 +169,7 @@ class RestKaggleClient:
         headers = {
             "Authorization": self._auth_header(),
             "Accept": "application/json",
-            "User-Agent": "kaggle-run/0.1.0",
+            "User-Agent": f"kaggle-run/{__version__}",
             "Content-Type": "application/json; charset=utf-8",
         }
         data = json.dumps(json_body).encode("utf-8")
@@ -382,10 +383,11 @@ class RestKaggleClient:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             req = urllib.request.Request(
                 file_url,
-                headers={"User-Agent": "kaggle-run/0.1.0"},
+                headers={"User-Agent": f"kaggle-run/{__version__}"},
             )
-            with urllib.request.urlopen(req, timeout=self.timeout) as dl_resp:
-                out_path.write_bytes(dl_resp.read())
+            # Stream to disk: model weights can be several GB.
+            with urllib.request.urlopen(req, timeout=self.timeout) as dl_resp, out_path.open("wb") as fobj:
+                shutil.copyfileobj(dl_resp, fobj, length=1024 * 1024)
             result.downloaded_files.append(out_path)
 
         raw_log_text = self._decode_kaggle_log(log_raw)

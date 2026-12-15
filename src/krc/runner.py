@@ -14,11 +14,12 @@ from typing import Callable
 
 from krc.bundler import BundleResult, prepare_bundle
 from krc.config import ProjectConfig, STATE_DIRNAME, save_internal_state
-from krc.kaggle_client import DownloadResult, KaggleBackend, KernelStatus
+from krc.kaggle_client import DownloadResult, KaggleApiError, KaggleAuthError, KaggleBackend, KernelStatus
 from krc.results import detect_gpu_name_from_logs, format_size, parse_krun_finish
 
 
 HISTORY_FILENAME = "history.json"
+MAX_TRANSIENT_ERRORS = 5
 
 
 @dataclass
@@ -290,8 +291,23 @@ def watch_kernel_until_done(
     """Poll Kaggle kernel status periodically until it finishes or fails."""
     start = time.monotonic()
     last_status = ""
+    transient_errors = 0
     while True:
-        status = client.get_status(kernel_id)
+        try:
+            status = client.get_status(kernel_id)
+            transient_errors = 0
+        except KaggleAuthError:
+            raise
+        except KaggleApiError as exc:
+            # A network blip or a Kaggle 5xx/429 must not abort a multi-hour wait (the job keeps running).
+            code = exc.status_code
+            transient = code is None or code >= 500 or code == 429
+            transient_errors += 1
+            if not transient or transient_errors > MAX_TRANSIENT_ERRORS:
+                raise
+            log_fn(f"[krun] Status check failed ({exc}); retrying ({transient_errors}/{MAX_TRANSIENT_ERRORS})...")
+            time.sleep(max(1.0, poll_interval))
+            continue
         elapsed_total = time.monotonic() - start
         elapsed_min, elapsed_sec = divmod(int(elapsed_total), 60)
         stamp = f"{elapsed_min:02d}:{elapsed_sec:02d}"
