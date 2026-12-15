@@ -111,7 +111,7 @@ def publish_dataset(
     if not binary:
         raise KaggleApiError(
             "`krun data push` needs the official Kaggle CLI to upload files. Install it with "
-            "`pip install kaggle` (it reuses your `krun auth` credentials)."
+            "`pip install \"kaggle-compute[kaggle-cli]\"` (or `pip install kaggle`); it reuses your `krun auth` credentials."
         )
 
     files = [p for p in folder.iterdir() if p.is_file() and p.name != METADATA_FILENAME]

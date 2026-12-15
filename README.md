@@ -58,7 +58,7 @@ Things to know:
 Preprocess locally, put the ready-to-use files (tensors, `.npy`, `.parquet`...) in a folder (`./data` by default), then publish it once as a private dataset:
 
 ```bash
-pip install kaggle            # only needed for this command: it does the actual upload
+pip install "kaggle-compute[kaggle-cli]"   # or just `pip install kaggle`: only this command needs it (it does the upload)
 krun data push                # uploads ./data (creates the dataset, or a new version if it exists)
 krun data push ./my-folder --name your-username/my-data -m "v2"
 ```
