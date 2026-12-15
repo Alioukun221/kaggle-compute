@@ -334,7 +334,8 @@ class RestKaggleClient:
         resp = self._rpc(KERNELS_SERVICE, "GetKernelSessionStatus", {"userName": owner, "kernelSlug": slug})
         if not isinstance(resp, dict):
             return KernelStatus(status="unknown", raw_status=str(resp))
-        raw_status = str(resp.get("status", "unknown"))
+        # QUEUED is the enum's zero value, which the JSON encoding omits: no `status` field means queued.
+        raw_status = str(resp.get("status") or "QUEUED")
         failure = str(resp.get("failureMessage") or "")
         return KernelStatus(
             status=normalize_kernel_status(raw_status),

@@ -527,6 +527,18 @@ class KaggleRemoteConnectorTests(unittest.TestCase):
             with self.assertRaises(KaggleApiError):
                 watch_kernel_until_done("a/b", Flaky([KaggleApiError("down")] * 10), poll_interval=0, log_fn=quiet)
 
+    def test_missing_status_field_means_queued(self) -> None:
+        from krc.config import KaggleCredentials
+
+        def fake_urlopen(req, timeout=60.0):
+            return _FakeHttpResponse(b"{}")  # proto3 JSON omits the zero value (QUEUED)
+
+        client = RestKaggleClient(KaggleCredentials(username="alice", key="secretkey12345"), base_url="https://mock/v1")
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            st = client.get_status("alice/proj")
+        self.assertEqual(st.status, "queued")
+        self.assertFalse(st.is_terminal)
+
     def test_end_to_end_cli_with_mock_kaggle_server(self) -> None:
         transport = _MockKaggleTransport()
 
