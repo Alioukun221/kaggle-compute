@@ -144,7 +144,7 @@ krun history
 | CLI flag | Allocated Kaggle compute |
 | :--- | :--- |
 | `--gpu 2xT4` *(or `--gpu T4`, or `--gpu`)* | 2× NVIDIA Tesla T4 (2× 16 GB VRAM, `NvidiaTeslaT4`) |
-| `--tpu` *(or `--tpu v5e8`)* | TPU v5e-8 |
+| `--tpu` *(or `--tpu v5e8`)* | TPU v5e-8 *(experimental: Kaggle accepts the job, but it may wait a long time in the queue)* |
 | `--cpu` | CPU-only worker (preserves your 30h/week GPU quota) |
 
 > **P100 retired:** Kaggle no longer offers the P100. `--gpu P100` (and old `krc.json` files) still work but fall back to `2xT4` with a warning.
