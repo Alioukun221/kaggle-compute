@@ -82,6 +82,7 @@ train = torch.load(data_dir / "train.pt")
 Notes:
 - With `datasets` set, the local `data_dir` is **not** bundled with your code (it would exceed the size limit).
 - The dataset is uploaded once and reused by every run, and no extra token is needed (a private Hugging Face token, for instance, would otherwise end up in your kernel's source).
+- `krun data push` was tested with `kaggle` 2.2.5, which needs Python 3.11 or newer. The rest of `krun` works on Python 3.9+.
 - Sub-folders are zipped for upload and extracted by Kaggle. If you list several datasets, `KRC_DATA_DIR` points to the first one; use the full `/kaggle/input/datasets/...` path for the others.
 - Keep your results in the folder given by `KRC_OUTPUT_DIR`, and `krun pull` brings them back.
 
