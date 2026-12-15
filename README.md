@@ -6,6 +6,10 @@
 krun run --gpu T4 train.py
 ```
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Alioukun221/kaggle-compute/main/docs/krun-architecture.svg" alt="How krun works: your machine sends code and data to Kaggle, Kaggle trains on a free GPU or TPU, and krun pulls the results back" width="100%">
+</p>
+
 Write multi-file projects locally (`train.py`, `src/`, `configs/`, `requirements.txt`), push execution to Kaggle's free GPU cluster, and automatically pull trained weights (`.pt`, `.safetensors`, `.onnx`...), metrics, and clean logs back to your machine when finished.
 
 ---
