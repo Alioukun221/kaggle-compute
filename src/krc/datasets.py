@@ -137,7 +137,13 @@ def publish_dataset(
         )
 
     env = credentials_env(creds)
-    code, _ = _run_kaggle(binary, ["datasets", "status", ref], env)
+    code, status_out = _run_kaggle(binary, ["datasets", "status", ref], env)
+    if "No module named" in status_out:
+        raise KaggleApiError(
+            "The `kaggle` CLI is installed but broken (missing Python dependency). "
+            "Install `pip install six`, or reinstall with `pip install \"kaggle-compute[kaggle-cli]\"`.\n"
+            + status_out.splitlines()[-1]
+        )
     exists = code == 0
     if exists:
         args = ["datasets", "version", "-p", str(folder), "-m", message or "krun data push", "-r", "zip"]

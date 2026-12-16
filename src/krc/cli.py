@@ -472,8 +472,11 @@ def _cmd_data(args: argparse.Namespace) -> int:
     if result.nested_dirs:
         print(f"[krun] Sub-folders were zipped for upload: {', '.join(result.nested_dirs)}")
     owner, name = result.ref.split("/", 1)
-    print(f'[krun] Next: add `"datasets": ["{result.ref}"]` to krc.json. On Kaggle your script finds it in '
-          f"KRC_DATA_DIR (/kaggle/input/datasets/{owner}/{name}).")
+    if cfg and result.ref in cfg.datasets:
+        print(f"[krun] On Kaggle your script finds it in KRC_DATA_DIR (/kaggle/input/datasets/{owner}/{name}).")
+    else:
+        print(f'[krun] Next: add `"datasets": ["{result.ref}"]` to krc.json. On Kaggle your script finds it in '
+              f"KRC_DATA_DIR (/kaggle/input/datasets/{owner}/{name}).")
     return 0
 
 

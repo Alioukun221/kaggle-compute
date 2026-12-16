@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import helpers  # noqa: F401  (adds src/ to sys.path)
 
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -58,6 +59,48 @@ class DatasetTests(unittest.TestCase):
 
         env = ds.credentials_env(creds)
         self.assertEqual(env["KAGGLE_API_TOKEN"], creds.key)
+
+    def test_broken_kaggle_install_gives_a_clear_error(self) -> None:
+        from krc import datasets as ds
+        from krc.config import KaggleCredentials
+        from krc.kaggle_client import KaggleApiError
+
+        creds = KaggleCredentials(username="alice", key="KGAT_" + "a" * 32, is_bearer=True)
+        broken = (1, "Traceback (most recent call last):\nModuleNotFoundError: No module named 'six'")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ds, "_run_kaggle", return_value=broken):
+            (Path(tmp) / "train.npy").write_bytes(b"1")
+            with self.assertRaises(KaggleApiError) as ctx:
+                ds.publish_dataset(Path(tmp), "alice/my-data", creds=creds, kaggle_bin="kaggle")
+        self.assertIn("pip install six", str(ctx.exception))
+        self.assertIn("No module named 'six'", str(ctx.exception))
+
+    def test_data_push_message_depends_on_krc_json(self) -> None:
+        import contextlib
+
+        from krc.cli import main as cli_main
+        from krc.config import KaggleCredentials
+        from krc.datasets import PublishResult
+
+        creds = KaggleCredentials(username="alice", key="secretkey12345")
+        result = PublishResult(ref="alice/my-data", created=True, url="https://www.kaggle.com/datasets/alice/my-data", ready=True)
+
+        def run(datasets):
+            with tempfile.TemporaryDirectory() as tmp:
+                proj = Path(tmp)
+                (proj / "data").mkdir()
+                (proj / "data" / "x.npy").write_bytes(b"1")
+                (proj / "krc.json").write_text(json.dumps({"kernel_slug": "alice/demo", "datasets": datasets}), encoding="utf-8")
+                buf = io.StringIO()
+                with patch("krc.cli.load_credentials", return_value=creds), patch("krc.cli.publish_dataset", return_value=result):
+                    with contextlib.redirect_stdout(buf):
+                        rc = cli_main(["data", "push", "-p", str(proj), "--name", "alice/my-data"])
+                self.assertEqual(rc, 0)
+                return buf.getvalue()
+
+        self.assertIn("Next: add", run([]))
+        out = run(["alice/my-data"])
+        self.assertNotIn("Next: add", out)
+        self.assertIn("KRC_DATA_DIR", out)
 
 
 if __name__ == "__main__":
