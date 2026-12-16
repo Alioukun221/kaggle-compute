@@ -158,29 +158,48 @@ krun history
 
 ## Optional project config (`krc.json` and `.krcignore`)
 
-If you want to commit default run settings for a repository:
+`krun run train.py` works without any config file. If you want to save default settings for a repository, run `krun init` (for example `krun init --gpu T4 --entrypoint train.py`). It creates `krc.json` and `.krcignore`.
 
-```bash
-krun init --gpu T4 --entrypoint train.py
-```
-
-This creates `krc.json` and `.krcignore`:
+Here is what `krun init` writes for a folder named `my-dl-project` (the `exclude` list is shortened here):
 
 ```json
 {
   "kernel_slug": "your-username/my-dl-project",
   "title": "My Dl Project",
   "entrypoint": "train.py",
-  "args": ["--epochs", "10"],
+  "args": [],
   "enable_gpu": true,
   "gpu_type": "2xT4",
+  "machine_shape": "NvidiaTeslaT4",
+  "enable_tpu": false,
   "enable_internet": true,
   "is_private": true,
   "install_requirements": true,
   "requirements_file": "requirements.txt",
-  "output_dir": "outputs"
+  "output_dir": "outputs",
+  "data_dir": "data",
+  "datasets": [],
+  "competitions": [],
+  "kernels": [],
+  "exclude": [".git", ".venv", "__pycache__", "outputs", "..."]
 }
 ```
+
+### Where the values come from
+
+| Field | How it is chosen |
+| :--- | :--- |
+| `kernel_slug` | `<your-username>/<project-name>`. The username comes from `--username`, otherwise from your saved Kaggle credentials. The project name comes from `--slug`, otherwise from **the name of your project folder**, lowercased, with every run of other characters turned into a hyphen (the folder `My Project_2026` becomes `my-project-2026`). |
+| `title` | `--title`, otherwise built from the project name with a capital letter on each word. You can set any title you like, as long as it turns into the same project name once lowercased and hyphenated: Kaggle builds the notebook's address from the title. |
+| `entrypoint` | `--entrypoint`, otherwise the first of `train.py`, `main.py`, `run.py`, `finetune.py`, then the first notebook, then the first `.py` file. |
+| `enable_gpu`, `gpu_type`, `enable_tpu` | `--gpu`, `--tpu` or `--cpu`. The default is the `2xT4` GPU. |
+| `enable_internet`, `is_private` | On and private by default. Use `--no-internet` and `--public` to change them. |
+| `output_dir` | `--output-dir`, otherwise `outputs`. |
+| `data_dir`, `datasets` | Not set by `krun init`. See [Larger data](#larger-data-use-a-private-kaggle-dataset). |
+
+Without a `krc.json`, `krun run` applies the same rules on the fly: the project name comes from the folder name, and your username is detected from your credentials.
+
+Files that commonly hold credentials (`.env`, `*.pem`, `*.key`, `kaggle.json`, `id_rsa`...) are **never** sent to Kaggle, whatever your `exclude` list says.
 
 ---
 
